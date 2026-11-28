@@ -44,6 +44,7 @@ LC_ALL=C
 ALL_MSG=""
 CONFIGURATION_FILE="${HOME}/.check_ssl_certrc"
 CRITICAL_MSG=""
+DAYS_VALID_END_DATE=""
 DEBUG=0
 DEBUG_FILE=""
 DAYS_VALID=""
@@ -7504,6 +7505,11 @@ ${WARNING}"
             CHECKEDNAMES="(${NAMES_TO_BE_CHECKED}) "
         elif [ -n "${NAMES_TO_BE_CHECKED}" ] && echo "${CN}" | "${GREP_BIN}" -q -i '^\*\.'; then
             CHECKEDNAMES="(${NAMES_TO_BE_CHECKED}) "
+        fi
+
+        # show the end date of the element the remaining days refer to
+        if [ -n "${DAYS_VALID_END_DATE}" ]; then
+            DATE="${DAYS_VALID_END_DATE}"
         fi
 
         if [ -n "${DAYS_VALID}" ]; then
