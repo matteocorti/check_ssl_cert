@@ -502,9 +502,10 @@ usage() {
     echo "                                   h2 (HTTP/2), h3 (HTTP/3), imap, imaps,"
     echo "                                   irc, ircs, ldap, ldaps, mqtts, mysql,"
     echo "                                   pop3, pop3s, postgres, sieve, sips, smtp,"
-    echo "                                   smtps, tds, xmpp, xmpp-server."
+    echo "                                   smtps, tds, xmpp, xmpp-server, bareos."
     echo "                                   ftp, imap, irc, ldap, pop3, postgres,"
     echo "                                   sieve, smtp: switch to TLS using StartTLS"
+    echo "                                   bareos: daemon TLS handshake only"
     echo "      --password source            Password source for a local certificate,"
     echo "                                   see the PASS PHRASE ARGUMENTS section"
     echo "                                   openssl(1)"
@@ -2839,6 +2840,10 @@ fetch_certificate() {
             exec_with_timeout "echo | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
             RET=$?
             ;;
+        bareos)
+            exec_with_timeout "printf '' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            RET=$?
+            ;;
         ircs | ldaps | dns | sips)
             exec_with_timeout "echo | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
             RET=$?
@@ -4612,6 +4617,9 @@ main() {
                 ;;
             tds)
                 PORT=1433
+                ;;
+            bareos)
+                PORT=9102
                 ;;
             *)
                 unknown "Error: unsupported protocol ${PROTOCOL}"
