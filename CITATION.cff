@@ -14,6 +14,8 @@ authors:
   website: https://github.com/agibson2
 - name: Alexander Aleksandrovič Klimov
   website: https://github.com/Al2Klimov
+- family-names: "Penning"
+  given-names: "Alvar"
 - name: alvar
   website: https://github.com/oxzi
 - family-names: "Klärner"
@@ -211,6 +213,8 @@ authors:
 - family-names: "Yamry"
   given-names: "Rob"
 - name: Robin H. Johnson
+- name: Robin H. Johnson
+  website: https://github.com/robbat2
 - family-names: "Pronk"
   given-names: "Robin"
   website: https://github.com/rfpronk
@@ -293,8 +297,8 @@ authors:
 - name: Zadkiel
   website: https://github.com/aslafy-z
 title: "check_ssl_cert"
-version: 2.103.7
-date-released: 2026-11-19
+version: 2.103.8
+date-released: 2026-12-08
 url: "https://github.com/matteocorti/check_ssl_cert"
 repository-code: "https://github.com/matteocorti/check_ssl_cert"
 keywords:

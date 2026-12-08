@@ -166,3 +166,4 @@ Maintainer: [Matteo Corti](https://github.com/matteocorti) <[matteo@corti.li](ma
 * Many thanks to [Sai Asish Y](https://github.com/SAY-5) for the error suppression message
 * Many thanks to [Ben Castricum](https://github.com/BenCastricum) for the DANE hostname-IP patch
 * Many thanks to [Robin H. Johnson](https://github.com/robbat2) for the percentage patch
+* Many thanks to Alvar Penning for the input sanitatization patch

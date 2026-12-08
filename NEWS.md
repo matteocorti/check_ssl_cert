@@ -1,5 +1,9 @@
 # News
 
+* 2026-12-08 Version 2.103.8
+  * Fixed mismatched expiry dates and remaining days when skipping certificate chain elements (#552)
+  * Support --warning and --critical as percentages of each certificate or CRL lifetime remaining, including mixed day and percentage thresholds and numeric performance data.
+  * Fixed a problem with input sanitatization
 * 2026-11-19 Version 2.103.7
  * Fixed mismatched expiry dates and remaining days when skipping certificate chain elements (#552)
 * 2026-11-19 Version 2.103.6

@@ -522,6 +522,41 @@ testCertificateWithEmptySANFail() {
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
+testCRLCommandInjection() {
+
+    # a CRL URI with shell metacharacters must never be executed
+
+    create_temporary_test_file
+    CONFIGURATION=${TEMPFILE}
+    create_temporary_test_file
+    KEY=${TEMPFILE}
+    create_temporary_test_file
+    CERT=${TEMPFILE}
+
+    FLAG="$(mktemp -u "${TMPDIR}/pwnedXXXXXX")"
+
+    cat <<EOT >"${CONFIGURATION}"
+[req]
+distinguished_name = dn
+req_extensions = v3_req
+prompt = no
+
+[dn]
+CN = example.com
+
+[v3_req]
+crlDistributionPoints = URI:http://crl.example.com/a.crl\\\\\"; touch \\\\\"${FLAG}
+EOT
+
+    ${OPENSSL} req -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -config "${CONFIGURATION}" -extensions v3_req >/dev/null 2>&1
+
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}"
+
+    assertFalse "command injection via CRL URI: payload was executed" "[ -f '${FLAG}' ]"
+
+}
+
 testFloatingPointThresholds() {
 
     # shellcheck disable=SC2086

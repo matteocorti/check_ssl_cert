@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.103.7
+VERSION=2.103.8
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -201,7 +201,8 @@ fetch_http_headers() {
         # -L (--location): follow redirects
         # -k (--insecure): ignore TLS problems (we want to check the headers anyway)
         # -o (--output): discard the output (we are only interested in the HTTP headers)
-        exec_with_timeout "${CURL_BIN} ${CURL_QUIC} ${CURL_PROXY} ${CURL_RESOLVE} ${CURL_PROXY_ARGUMENT} ${INETPROTO} -k -s -D- -A '${HTTP_USER_AGENT}' -o /dev/null -L https://${HOST}${path}" "${CACHED_HEADERS}"
+        # shellcheck disable=SC2086,SC2248
+        exec_with_timeout "" "${CACHED_HEADERS}" "" "${CURL_BIN}" ${CURL_QUIC} ${CURL_PROXY} ${CURL_RESOLVE} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} -k -s -D- -A "${HTTP_USER_AGENT}" -o /dev/null -L "https://${HOST}${path}"
         RET=$?
 
         if [ "${RET}" -ne 0 ]; then
@@ -1811,9 +1812,10 @@ extract_cert_attribute() {
 ################################################################################
 # Executes command with a timeout
 # Params:
-#   $1 command
-#   $2 where to put the stdout
-#   $3 where to put the stderr
+#   $1 file to use as stdin (empty: /dev/null)
+#   $2 where to put the stdout (empty: /dev/null)
+#   $3 where to put the stderr (empty: /dev/null)
+#   $4... command and arguments
 # if ${TIMEOUT_REASON} is set, it is added to the error message
 # Returns 1 if timed out 0 otherwise
 exec_with_timeout() {
@@ -1837,10 +1839,10 @@ exec_with_timeout() {
         critical "${SHORTNAME} CRITICAL: Timeout after ${ELAPSED} seconds${TIMEOUT_REASON}"
     fi
 
-    # start the command in a subshell to avoid problem with pipes
-    # (spawn accepts one command)
-    command="/bin/sh -c \"$1\""
-
+    INFILE=/dev/null
+    if [ -n "$1" ]; then
+        INFILE=$1
+    fi
     OUTFILE=/dev/null
     if [ -n "$2" ]; then
         OUTFILE=$2
@@ -1849,19 +1851,20 @@ exec_with_timeout() {
     if [ -n "$3" ]; then
         ERRFILE=$3
     fi
+    shift 3
 
-    debuglog "exec_with_timeout $1 $2 $3"
+    debuglog "exec_with_timeout $*"
 
-    debuglog "executing with timeout (${CURRENT_TIMEOUT}s): $1"
+    debuglog "executing with timeout (${CURRENT_TIMEOUT}s): $*"
 
     if [ -n "${TIMEOUT_BIN}" ]; then
 
         debuglog "using ${TIMEOUT_BIN}"
-        debuglog "$(printf '%s %s %s\n' "${TIMEOUT_BIN}" "${CURRENT_TIMEOUT}" "${command}")"
+        debuglog "$(printf '%s %s %s\n' "${TIMEOUT_BIN}" "${CURRENT_TIMEOUT}" "$*")"
 
         # We execute timeout in the background so that it can be relay a signal to 'timeout'
         # https://unix.stackexchange.com/questions/57667/why-cant-i-kill-a-timeout-called-from-a-bash-script-with-a-keystroke/57692#57692
-        eval "${TIMEOUT_BIN} ${CURRENT_TIMEOUT} ${command} &" >"${OUTFILE}" 2>"${ERRFILE}"
+        "${TIMEOUT_BIN}" "${CURRENT_TIMEOUT}" "$@" <"${INFILE}" >"${OUTFILE}" 2>"${ERRFILE}" &
         TIMEOUT_PID=$!
         wait "${TIMEOUT_PID}" >/dev/null 2>&1
         RET=$?
@@ -1874,11 +1877,11 @@ exec_with_timeout() {
             prepend_critical_message "Timeout after ${ELAPSED} seconds"
             critical "${SHORTNAME} CRITICAL: Timeout after ${ELAPSED} seconds${TIMEOUT_REASON}"
         elif [ "${RET}" -eq 125 ]; then
-            prepend_critical_message "execution of ${command} failed"
+            prepend_critical_message "execution of $* failed"
         elif [ "${RET}" -eq 126 ]; then
-            prepend_critical_message "${command} is found but cannot be invoked"
+            prepend_critical_message "$* is found but cannot be invoked"
         elif [ "${RET}" -eq 127 ]; then
-            prepend_critical_message "${command} cannot be found"
+            prepend_critical_message "$* cannot be found"
         fi
 
         return "${RET}"
@@ -1898,7 +1901,7 @@ set echo \"-noecho\"
 set timeout ${CURRENT_TIMEOUT}
 
 # spawn the process
-spawn -noecho sh -c { ${command} > ${OUTFILE} 2> ${ERRFILE} }
+spawn -noecho sh -c {exec "\$@" <"\$EXEC_INFILE" >"\$EXEC_OUTFILE" 2>"\$EXEC_ERRFILE"} sh {*}\$argv
 
 expect {
   timeout { exit ${TIMEOUT_ERROR_CODE} }
@@ -1918,7 +1921,7 @@ EOT
         debuglog 'Executing expect script'
         debuglog "$(printf '%s' "${EXPECT_SCRIPT}")"
 
-        echo "${EXPECT_SCRIPT}" | expect
+        echo "${EXPECT_SCRIPT}" | EXEC_INFILE="${INFILE}" EXEC_OUTFILE="${OUTFILE}" EXEC_ERRFILE="${ERRFILE}" expect -f - -- "$@"
         RET=$?
 
         debuglog "expect returned ${RET}"
@@ -1934,11 +1937,11 @@ EOT
 
         debuglog "expect or timeout not available: disabling timeouts"
 
-        debuglog "$(printf '%s\n' eval "${command}")"
+        debuglog "$(printf '%s\n' "$*")"
         debuglog "  output: ${OUTFILE}"
         debuglog "  error:  ${ERRFILE}"
 
-        eval "${command}" >"${OUTFILE}" 2>"${ERRFILE}"
+        "$@" <"${INFILE}" >"${OUTFILE}" 2>"${ERRFILE}"
         RET=$?
 
         return "${RET}"
@@ -2019,9 +2022,11 @@ fetch_issuer_cert() {
 
             TIMEOUT_REASON="Fetching issuer ${ELEMENT_ISSUER_URI}"
             if [ -n "${HTTP_USER_AGENT}" ]; then
-                exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent --user-agent '${HTTP_USER_AGENT}' --location \\\"${ELEMENT_ISSUER_URI}\\\" > ${ISSUER_CERT_TMP}"
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
             else
-                exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent --location \\\"${ELEMENT_ISSUER_URI}\\\" > ${ISSUER_CERT_TMP}"
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${ELEMENT_ISSUER_URI}"
             fi
             unset TIMEOUT_REASON
 
@@ -2160,9 +2165,11 @@ check_crl() {
 
         TIMEOUT_REASON="fetching CRL"
         if [ -n "${HTTP_USER_AGENT}" ]; then
-            exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent --user-agent '${HTTP_USER_AGENT}' --location \\\"${CRL_URI}\\\" > ${CRL_TMP}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${CRL_URI}"
         else
-            exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC}  ${INETPROTO} --silent --location \\\"${CRL_URI}\\\" > ${CRL_TMP}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${CRL_URI}"
         fi
         unset TIMEOUT_REASON
 
@@ -2811,6 +2818,9 @@ fetch_certificate() {
 
     fi
 
+    create_temporary_file
+    S_CLIENT_INPUT=${TEMPFILE}
+
     # Check if a protocol was specified (if not HTTP switch to TLS)
     if [ -n "${PROTOCOL}" ] &&
         [ "${PROTOCOL}" != 'http' ] &&
@@ -2820,35 +2830,51 @@ fetch_certificate() {
 
         case "${PROTOCOL}" in
         pop3 | ftp)
-            exec_with_timeout "printf 'QUIT\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf 'QUIT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         pop3s | ftps)
-            exec_with_timeout "printf 'QUIT\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf 'QUIT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         smtp)
-            exec_with_timeout "printf 'QUIT\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} ${S_CLIENT_NAME} 2> ${ERROR} 1> ${CERT}"
+            printf 'QUIT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} ${S_CLIENT_NAME}
             RET=$?
             ;;
         smtps)
-            exec_with_timeout "printf 'QUIT\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}  ${S_CLIENT_NAME} 2> ${ERROR} 1> ${CERT}"
+            printf 'QUIT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} ${S_CLIENT_NAME}
             RET=$?
             ;;
         irc | ldap)
-            exec_with_timeout "echo | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf '\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         ircs | ldaps | dns | sips)
-            exec_with_timeout "echo | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf '\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         imap)
-            exec_with_timeout "printf 'A01 LOGOUT\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf 'A01 LOGOUT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         imaps)
-            exec_with_timeout "printf 'A01 LOGOUT\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf 'A01 LOGOUT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         mqtts)
@@ -2860,23 +2886,32 @@ fetch_certificate() {
             MQTT_MESSAGE=${TEMPFILE}
             printf '\x10\x0d\x00\x04MQTT\x04\x00\x00\x00\x00\x01a' >"${MQTT_MESSAGE}"
 
-            exec_with_timeout "cat ${MQTT_MESSAGE} | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${MQTT_MESSAGE}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         postgres | postgresql)
-            exec_with_timeout "echo | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf '\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         sieve)
-            exec_with_timeout "echo 'LOGOUT' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf 'LOGOUT\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         xmpp | xmpp-server)
-            exec_with_timeout "echo 'Q' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${XMPPHOST} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf 'Q\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${XMPPHOST} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         mysql)
-            exec_with_timeout "echo | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls ${PROTOCOL} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+            printf '\n' >"${S_CLIENT_INPUT}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         *)
@@ -3019,7 +3054,9 @@ fetch_certificate() {
             ALPN="-alpn h3"
         fi
 
-        exec_with_timeout "printf '${HTTP_REQUEST}' | ${OPENSSL} s_client ${QUIC} ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf ${ALPN} -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -showcerts -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+        printf '%b' "${HTTP_REQUEST}" >"${S_CLIENT_INPUT}"
+        # shellcheck disable=SC2086,SC2248
+        exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${QUIC} ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -crlf ${ALPN} -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -showcerts -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
         RET=$?
 
     fi
@@ -5025,7 +5062,8 @@ main() {
             DNS_OVER_HTTP=${TEMPFILE}
 
             TIMEOUT_REASON="Resolving over HTTP with ${RESOLVE_OVER_HTTP}"
-            exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent --user-agent '${HTTP_USER_AGENT}' -H 'Content-Type: application/dns-json' https://${RESOLVE_OVER_HTTP}/resolve?name=${HOST}\\&type=A" "${DNS_OVER_HTTP}"
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "" "${DNS_OVER_HTTP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" -H 'Content-Type: application/dns-json' "https://${RESOLVE_OVER_HTTP}/resolve?name=${HOST}&type=A"
 
             if [ "${DEBUG}" -ge 1 ]; then
                 jq <"${DNS_OVER_HTTP}" | sed 's/^/[DBG]   /' 1>&2
@@ -5296,9 +5334,11 @@ main() {
 
             TIMEOUT_REASON="fetching certificate file"
             if [ -n "${HTTP_USER_AGENT}" ]; then
-                exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent --user-agent '${HTTP_USER_AGENT}' --location \\\"${FILE_URI}\\\" > ${FILE}"
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${FILE}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${FILE_URI}"
             else
-                exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent --location \\\"${FILE_URI}\\\" > ${FILE}"
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${FILE}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${FILE_URI}"
             fi
             unset TIMEOUT_REASON
 
@@ -6208,17 +6248,27 @@ main() {
 
             # see https://www.mcafee.com/blogs/enterprise/tips-securing-ssl-renegotiation/
 
+            create_temporary_file
+            RENEG_INPUT=${TEMPFILE}
+            printf 'R\n' >"${RENEG_INPUT}"
+            create_temporary_file
+            RENEG_OUT=${TEMPFILE}
+            create_temporary_file
+            RENEG_ERR=${TEMPFILE}
+
             TIMEOUT_REASON="checking TLS renegotiation"
             case "${PROTOCOL}" in
             pop3 | ftp | smtp | irc | ldap | imap | postgres | postgresql | sieve | xmpp | xmpp-server | mysql)
-                exec_with_timeout "printf 'R\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} -crlf -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -starttls ${PROTOCOL} 2>&1 | ${GREP_BIN} -F -q err"
-                RET=$?
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "${RENEG_INPUT}" "${RENEG_OUT}" "${RENEG_ERR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} -crlf -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -starttls "${PROTOCOL}"
                 ;;
             *)
-                exec_with_timeout "printf 'R\\n' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} -crlf -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} 2>&1 | ${GREP_BIN} -F -q err"
-                RET=$?
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "${RENEG_INPUT}" "${RENEG_OUT}" "${RENEG_ERR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} -crlf -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"}
                 ;;
             esac
+            cat "${RENEG_OUT}" "${RENEG_ERR}" | "${GREP_BIN}" -F -q err
+            RET=$?
             unset TIMEOUT_REASON
 
             if [ "${RET}" -eq 1 ]; then
@@ -7039,9 +7089,11 @@ INPUT
             # -Pn is needed even if we specify a port
             TIMEOUT_REASON="checking ciphers"
             if [ -n "${SNI}" ]; then
-                exec_with_timeout "${NMAP_BIN} -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} --script-args=tls.servername=${SNI} ${HOST_ADDR} -p ${PORT}" "${NMAP_OUT}" "${NMAP_ERR}"
+                # shellcheck disable=SC2086
+                exec_with_timeout "" "${NMAP_OUT}" "${NMAP_ERR}" "${NMAP_BIN}" -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} "--script-args=tls.servername=${SNI}" "${HOST_ADDR}" -p "${PORT}"
             else
-                exec_with_timeout "${NMAP_BIN} -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} ${HOST_ADDR} -p ${PORT}" "${NMAP_OUT}" "${NMAP_ERR}"
+                # shellcheck disable=SC2086
+                exec_with_timeout "" "${NMAP_OUT}" "${NMAP_ERR}" "${NMAP_BIN}" -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} "${HOST_ADDR}" -p "${PORT}"
             fi
 
             unset TIMEOUT_REASON
@@ -7153,10 +7205,12 @@ ${WARNING}"
             debuglog "executing ${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent \"https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}\""
 
             if [ -n "${SNI}" ]; then
-                exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent \\\"https://api.ssllabs.com/api/v2/analyze?host=${SNI}${IGNORE_SSL_LABS_CACHE}\\\" > ${JSON}"
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent "https://api.ssllabs.com/api/v2/analyze?host=${SNI}${IGNORE_SSL_LABS_CACHE}"
                 CURL_RETURN_CODE=$?
             else
-                exec_with_timeout "${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent \\\"https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}\\\" > ${JSON}"
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent "https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}"
                 CURL_RETURN_CODE=$?
             fi
 
@@ -7289,7 +7343,7 @@ ${WARNING}"
             WAIT_TIME=60
             verboselog "  waiting ${WAIT_TIME} seconds" 2
 
-            exec_with_timeout "sleep ${WAIT_TIME}"
+            exec_with_timeout "" "" "" sleep "${WAIT_TIME}"
 
         done
 
@@ -7739,7 +7793,7 @@ for i in range(0,5):
     tls_in_buf.write(data)
 ____PYTHON
 
-    exec_with_timeout "${PYTHON_BIN} ${PYTHON_SCRIPT} ${HOST} ${PORT} > ${FILE}"
+    exec_with_timeout "" "${FILE}" "" "${PYTHON_BIN}" "${PYTHON_SCRIPT}" "${HOST}" "${PORT}"
 
 }
 
