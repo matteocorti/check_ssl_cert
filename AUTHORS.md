@@ -167,3 +167,4 @@ Maintainer: [Matteo Corti](https://github.com/matteocorti) <[matteo@corti.li](ma
 * Many thanks to [Ben Castricum](https://github.com/BenCastricum) for the DANE hostname-IP patch
 * Many thanks to [Robin H. Johnson](https://github.com/robbat2) for the percentage patch
 * Many thanks to Alvar Penning for the input sanitatization patch
+* Many thanks to [Philippe Kueck](https://github.com/philfry) for the Bareos patch

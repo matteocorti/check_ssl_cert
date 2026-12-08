@@ -1,6 +1,7 @@
 2026-12-08  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert: Fixed a problem with input sanitatization
+        * check_ssl_cert: (fetch_certificate) TLS with no application data
 
 2026-11-26  Robin H. Johnson
 

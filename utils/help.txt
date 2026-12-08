@@ -214,14 +214,16 @@
 -P,--protocol protocol;h2 (HTTP/2), h3 (HTTP/3), imap, imaps,
 -P,--protocol protocol;irc, ircs, ldap, ldaps, mqtts, mysql,
 -P,--protocol protocol;pop3, pop3s, postgres, sieve, sips, smtp,
--P,--protocol protocol;smtps, tds, xmpp, xmpp-server.
+-P,--protocol protocol;smtps, tds, tls, xmpp, xmpp-server.
 -P,--protocol protocol;ftp, imap, irc, ldap, pop3, postgres,
--P,--protocol protocol;sieve, smtp: switch to TLS using StartTLS
+-P,--protocol protocol;sieve, smtp: switch to TLS using StartTLS,
+-P,--protocol protocol;bareos/tls: daemon TLS handshake only.
 -V,--version;version
--c,--critical days;Can be a floating point number, e.g., 0.5
--c,--critical days;Default: ${CRITICAL_DAYS}
 -c,--critical days;Minimum number of days a certificate has
 -c,--critical days;to be valid to issue a critical status.
+-c,--critical days;Can be fractional days, e.g., 0.5, or a
+-c,--critical days;percentage of lifetime remaining, e.g. 10%
+-c,--critical days;Default: ${CRITICAL_DAYS}
 -d,--debug;Produce debugging output (can be
 -d,--debug;specified more than once)
 -e,--email address;Pattern (extended regular expression) to
@@ -253,7 +255,8 @@
 -u,--url URL;HTTP request URL
 -v,--verbose;Verbose output (can be specified more than
 -v,--verbose;once)
--w,--warning days;Can be a floating point number, e.g., 0.5
--w,--warning days;Default: ${WARNING_DAYS}"
 -w,--warning days;Minimum number of days a certificate has
 -w,--warning days;to be valid to issue a warning status.
+-w,--warning days;Can be fractional days, e.g., 0.5, or a
+-w,--warning days;percentage of lifetime remaining, e.g. 10%
+-w,--warning days;Default: ${WARNING_DAYS}"

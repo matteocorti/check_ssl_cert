@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.103.8
+VERSION=2.104.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -313,7 +313,7 @@ usage() {
     echo "   -c,--critical days              Minimum number of days a certificate has"
     echo "                                   to be valid to issue a critical status."
     echo "                                   Can be fractional days, e.g., 0.5, or a"
-    echo "                                   percentage of lifetime remaining, e.g., 10%"
+    echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${CRITICAL_DAYS}"
     echo "      --check-chain                The certificate chain cannot contain"
     echo "                                   double or root certificates"
@@ -503,10 +503,10 @@ usage() {
     echo "                                   h2 (HTTP/2), h3 (HTTP/3), imap, imaps,"
     echo "                                   irc, ircs, ldap, ldaps, mqtts, mysql,"
     echo "                                   pop3, pop3s, postgres, sieve, sips, smtp,"
-    echo "                                   smtps, tds, xmpp, xmpp-server, bareos."
+    echo "                                   smtps, tds, tls, xmpp, xmpp-server, bareos"
     echo "                                   ftp, imap, irc, ldap, pop3, postgres,"
-    echo "                                   sieve, smtp: switch to TLS using StartTLS"
-    echo "                                   bareos: daemon TLS handshake only"
+    echo "                                   sieve, smtp: switch to TLS using StartTLS,"
+    echo "                                   bareos/tls: daemon TLS handshake only."
     echo "      --password source            Password source for a local certificate,"
     echo "                                   see the PASS PHRASE ARGUMENTS section"
     echo "                                   openssl(1)"
@@ -585,7 +585,7 @@ usage() {
     echo "   -w,--warning days               Minimum number of days a certificate has"
     echo "                                   to be valid to issue a warning status."
     echo "                                   Can be fractional days, e.g., 0.5, or a"
-    echo "                                   percentage of lifetime remaining, e.g., 10%"
+    echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${WARNING_DAYS}"
     # Delimiter at 78 chars ############################################################
     echo "      --xmpphost name              Specify the host for the 'to' attribute"
@@ -2860,7 +2860,7 @@ fetch_certificate() {
             exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
-        bareos)
+        bareos|tls)
             exec_with_timeout "printf '' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
             RET=$?
             ;;

@@ -38,7 +38,8 @@ Options:
    -C,--clientcert path            Use client certificate to authenticate
    -c,--critical days              Minimum number of days a certificate has
                                    to be valid to issue a critical status.
-                                   Can be a floating point number, e.g., 0.5
+                                   Can be fractional days, e.g., 0.5, or a
+                                   percentage of lifetime remaining, e.g. 10%
                                    Default: 15
       --check-chain                The certificate chain cannot contain
                                    double or root certificates
@@ -214,9 +215,10 @@ Options:
                                    h2 (HTTP/2), h3 (HTTP/3), imap, imaps,
                                    irc, ircs, ldap, ldaps, mqtts, mysql,
                                    pop3, pop3s, postgres, sieve, sips, smtp,
-                                   smtps, tds, xmpp, xmpp-server.
+                                   smtps, tds, tls, xmpp, xmpp-server, bareos
                                    ftp, imap, irc, ldap, pop3, postgres,
-                                   sieve, smtp: switch to TLS using StartTLS
+                                   sieve, smtp: switch to TLS using StartTLS,
+                                   bareos/tls: daemon TLS handshake only.
       --password source            Password source for a local certificate,
                                    see the PASS PHRASE ARGUMENTS section
                                    openssl(1)
@@ -285,7 +287,8 @@ Options:
    -V,--version                    Version
    -w,--warning days               Minimum number of days a certificate has
                                    to be valid to issue a warning status.
-                                   Can be a floating point number, e.g., 0.5
+                                   Can be fractional days, e.g., 0.5, or a
+                                   percentage of lifetime remaining, e.g. 10%
                                    Default: 20
       --xmpphost name              Specify the host for the 'to' attribute
                                    of the stream element

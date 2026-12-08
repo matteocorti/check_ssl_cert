@@ -196,6 +196,9 @@ authors:
   website: https://github.com/Peter2121
 - family-names: "Kueck"
   given-names: "Philippe"
+- family-names: "Kueck"
+  given-names: "Philippe"
+  website: https://github.com/philfry
 - family-names: "Rupert"
   given-names: "Pim"
   website: https://github.com/prupert
@@ -297,7 +300,7 @@ authors:
 - name: Zadkiel
   website: https://github.com/aslafy-z
 title: "check_ssl_cert"
-version: 2.103.8
+version: 2.104.0
 date-released: 2026-12-08
 url: "https://github.com/matteocorti/check_ssl_cert"
 repository-code: "https://github.com/matteocorti/check_ssl_cert"
