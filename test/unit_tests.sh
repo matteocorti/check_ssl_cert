@@ -70,6 +70,7 @@ cleanup_temporary_test_files() {
 createSelfSignedCertificate() {
 
     DAYS=$1
+    COMMON_NAME=${2:-localhost}
 
     if [ -z "${DAYS}" ]; then
         DAYS=30 # default
@@ -82,7 +83,7 @@ createSelfSignedCertificate() {
     create_temporary_test_file
     CERTIFICATE=${TEMPFILE}
 
-    cat <<'EOT' >"${CONFIGURATION}"
+    cat <<EOT >"${CONFIGURATION}"
 [ req ]
 default_bits = 2048
 
@@ -96,7 +97,7 @@ stateOrProvinceName=ZH
 localityName=Zurich
 organizationName=Matteo Corti
 organizationalUnitName=None
-commonName=localhost
+commonName=${COMMON_NAME}
 emailAddress=matteo@corti.li
 
 [ alternate_names ]
@@ -716,7 +717,9 @@ testChainOK() {
 
 testSkipElementDate() {
     CERT_SHORT=$(createSelfSignedCertificate 30)
-    CERT_LONG=$(createSelfSignedCertificate 100)
+    # Distinct subjects prevent unrelated self-signed certificates from being
+    # treated as possible issuers of each other (e.g., by LibreSSL 4.4).
+    CERT_LONG=$(createSelfSignedCertificate 100 localhost-long)
     create_temporary_test_file
     CHAIN=${TEMPFILE}
     cat "${CERT_SHORT}" "${CERT_LONG}" >"${CHAIN}"
