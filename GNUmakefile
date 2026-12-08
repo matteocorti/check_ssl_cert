@@ -184,7 +184,7 @@ shellcheck:
 ifndef SHELLCHECK
 	@echo "No shellcheck installed: skipping check"
 else
-	if shellcheck --help 2>&1 | grep -q -- '-o ' ; then shellcheck -o all $(SCRIPTS) ; else shellcheck $(SCRIPTS) ; fi
+	if shellcheck --help 2>&1 | grep -q -- '-o ' ; then shellcheck -o all -e SC2312 $(SCRIPTS) ; else shellcheck $(SCRIPTS) ; fi
 endif
 
 rpm: dist

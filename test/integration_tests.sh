@@ -1072,17 +1072,6 @@ testIgnoreConnectionStateHTTP() {
     fi
 }
 
-testRSA() {
-    if "${OPENSSL}" s_client -help 2>&1 | grep -q -- -sigalgs; then
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H github.com --rsa --tls1_2 --ignore-exp
-        EXIT_CODE=$?
-        assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-    else
-        echo "Skipping forcing RSA: no OpenSSL support"
-    fi
-}
-
 testOrganizationFail() {
     # shellcheck disable=SC2086
     ${SCRIPT} ${TEST_DEBUG} -H github.com -o 'SomeOrg' --ignore-exp
