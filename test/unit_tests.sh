@@ -558,6 +558,31 @@ EOT
 
 }
 
+testRSASignatureAlgorithms() {
+
+    # --rsa must pass the signature algorithm list to OpenSSL without literal quotes
+
+    create_temporary_test_file
+    KEY=${TEMPFILE}
+    create_temporary_test_file
+    CERT=${TEMPFILE}
+
+    ${OPENSSL} req -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
+
+    ${OPENSSL} s_server -accept 18443 -cert "${CERT}" -key "${KEY}" -www >/dev/null 2>&1 &
+    S_SERVER_PID=$!
+    sleep 1
+
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --rsa --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    EXIT_CODE=$?
+
+    kill "${S_SERVER_PID}" 2>/dev/null
+
+    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
+
+}
+
 testFloatingPointThresholds() {
 
     # shellcheck disable=SC2086
