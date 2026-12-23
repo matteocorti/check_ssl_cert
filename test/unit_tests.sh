@@ -641,6 +641,26 @@ testCertExpiringInLessThanOneDay() {
 
 }
 
+testExpiringCertWithoutCNInChain() {
+
+    create_temporary_test_file
+    KEY=${TEMPFILE}
+    create_temporary_test_file
+    CHAIN=${TEMPFILE}
+
+    # a certificate expiring soon followed by a valid one, both without a CN
+    for DAYS in 5 100; do
+        "${OPENSSL}" req -x509 -newkey rsa:2048 -nodes -keyout "${KEY}" -days "${DAYS}" -subj "/O=Test ${DAYS}" >>"${CHAIN}" 2>/dev/null
+    done
+
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -f "${CHAIN}" --warning 20 --critical 10 --selfsigned --allow-empty-san --ignore-sig-alg
+    EXIT_CODE=$?
+
+    assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
+
+}
+
 testMaxDateOn32BitSystems() {
 
     # generate a cert expiring after 2038-01-19
