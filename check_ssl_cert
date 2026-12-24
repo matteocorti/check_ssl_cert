@@ -2863,8 +2863,9 @@ fetch_certificate() {
             exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -starttls "${PROTOCOL}" -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
-        bareos|tls)
-            exec_with_timeout "printf '' | ${OPENSSL} s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect ${HOST_ADDR}:${PORT} ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION} 2> ${ERROR} 1> ${CERT}"
+        bareos | tls)
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${DANE} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         ircs | ldaps | dns | sips)

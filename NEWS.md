@@ -3,6 +3,7 @@
 * 2026-12-24 Version 2.105.0
   * An expired certificate without a CN was ignored if the chain contained a valid certificate without a CN.
   * Fix ```--rsa```/```--ecdsa``` passing literal quotes to ```-sigalgs```
+  * Fixed a regression in the bareos and tls protocols introduced by the input sanitization changes.
 * 2026-12-08 Version 2.104.0
   * Added ```--protocol tls``` to check certificates using only the TLS handshake, without sending application data.
 * 2026-12-08 Version 2.103.8

@@ -1,3 +1,8 @@
+2026-12-24  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (fetch_certificate): Fixed a regression in the bareos and tls protocols introduced
+        by the input sanitization changes.
+
 2026-12-23  Bungic
 
         * check_ssl_cert (check_cert_end_date): An expired certificate without
