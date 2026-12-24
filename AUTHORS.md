@@ -168,3 +168,4 @@ Maintainer: [Matteo Corti](https://github.com/matteocorti) <[matteo@corti.li](ma
 * Many thanks to [Robin H. Johnson](https://github.com/robbat2) for the percentage patch
 * Many thanks to Alvar Penning for the input sanitatization patch
 * Many thanks to [Philippe Kueck](https://github.com/philfry) for the Bareos patch
+* Many thanks to [Furkan Güngör](https://github.com/Bungic) for CN check in expired certificates
