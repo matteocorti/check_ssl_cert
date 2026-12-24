@@ -1,4 +1,4 @@
-%global version          2.104.0
+%global version          2.105.0
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,9 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Thu Dec 24 2026 Matteo Corti <matteo@corti.li> - 2.105.0-0
+- Updated to 2.105.0
+
 * Tue Dec  8 2026 Matteo Corti <matteo@corti.li> - 2.104.0-0
 - Updated to 2.104.0
 

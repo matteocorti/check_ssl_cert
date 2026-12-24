@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.104.0
+VERSION=2.105.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -2685,7 +2685,10 @@ ${CN_EXPIRED_TMP}"
     fi
 
     # the element is valid: add to the list of valid CNs
-    if [ -z "${CN_OK}" ]; then
+    # elements without a CN are not added since they cannot be told apart
+    if [ "${element_cn}" = 'CN unavailable' ]; then
+        debuglog "Element ${el_number} has no CN"
+    elif [ -z "${CN_OK}" ]; then
         CN_OK="${element_cn}"
     else
         CN_OK="${CN_OK}
