@@ -4,6 +4,10 @@
         a CN was ignored if the chain contained a valid certificate without a
         CN.
 
+2026-12-19  lumpenop
+
+        * check_ssl_cert: Fixed --rsa and --ecdsa passing the -sigalgs list to OpenSSL with literal quotes (#585)
+
 2026-12-08  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert: Fixed a problem with input sanitatization
