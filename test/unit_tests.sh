@@ -670,6 +670,57 @@ testRSASignatureAlgorithms() {
 
 }
 
+testDANE() {
+
+    # the TLSA records must be passed to OpenSSL as single arguments
+
+    if ! "${OPENSSL}" s_client -help 2>&1 | grep -q -- -dane_tlsa_rrdata; then
+        echo "Skipping DANE tests as there is no DANE support in OpenSSL"
+        return
+    fi
+
+    create_temporary_test_file
+    KEY=${TEMPFILE}
+    create_temporary_test_file
+    CERT=${TEMPFILE}
+    create_temporary_test_file
+    FAKE_DIG=${TEMPFILE}
+
+    ${OPENSSL} req -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
+
+    HASH=$(${OPENSSL} x509 -in "${CERT}" -noout -pubkey | ${OPENSSL} pkey -pubin -outform DER | ${OPENSSL} dgst -sha256 | sed 's/.* //')
+    WRONG_HASH=$(printf '%064d' 0)
+
+    ${OPENSSL} s_server -accept 127.0.0.1:18443 -cert "${CERT}" -key "${KEY}" -www >/dev/null 2>&1 &
+    S_SERVER_PID=$!
+    sleep 1
+
+    # two records (e.g., during a key rollover): one matches
+    printf '#!/bin/sh\necho "3 1 1 %s"\necho "3 1 1 %s"\n' "${WRONG_HASH}" "${HASH}" >"${FAKE_DIG}"
+    chmod +x "${FAKE_DIG}"
+
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    EXIT_CODE=$?
+    assertEquals "wrong exit code with --dane" "${NAGIOS_OK}" "${EXIT_CODE}"
+
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    EXIT_CODE=$?
+    assertEquals "wrong exit code with --dane 311" "${NAGIOS_OK}" "${EXIT_CODE}"
+
+    # no matching record
+    printf '#!/bin/sh\necho "3 1 1 %s"\n' "${WRONG_HASH}" >"${FAKE_DIG}"
+
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    EXIT_CODE=$?
+    assertEquals "wrong exit code with a wrong TLSA record" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
+
+    kill "${S_SERVER_PID}" 2>/dev/null
+
+}
+
 testFloatingPointThresholds() {
 
     # shellcheck disable=SC2086
