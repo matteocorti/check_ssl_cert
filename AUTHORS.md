@@ -170,3 +170,4 @@ Maintainer: [Matteo Corti](https://github.com/matteocorti) <[matteo@corti.li](ma
 * Many thanks to [Philippe Kueck](https://github.com/philfry) for the Bareos patch
 * Many thanks to [Furkan Güngör](https://github.com/Bungic) for CN check in expired certificates
 * Many thanks to [LUMPEN](https://github.com/lumpenop) for the RSA and ECDSA literal quotes fix
+* Many thanks to [taptraderking](https://github.com/taptraderking) for the P-256 key warning

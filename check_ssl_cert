@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.105.0
+VERSION=2.106.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -427,6 +427,8 @@ usage() {
     echo "                                   checked"
     echo "      --ignore-ocsp-timeout        Ignore OCSP result when timeout occurs"
     echo "                                   while checking"
+    echo "      --ignore-p256-ca             Do not warn about CA certificates with a"
+    echo "                                   P-256 key in the delivered chain"
     echo "      --ignore-sct                 Do not check for signed certificate"
     echo "                                   timestamps (SCT)"
     echo "      --ignore-sig-alg             Do not check if the certificate was signed"
@@ -1776,6 +1778,13 @@ extract_cert_attribute() {
         ;;
     enddate)
         echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} "${OPENSSL_ENDDATE_OPTION}" | sed -e "s/^notAfter=//" -e "s/^nextUpdate=//"
+        ;;
+    is_p256_ca)
+        # Inspect both the public key and basic constraints in one OpenSSL invocation.
+        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | awk '
+            /^ *ASN1 OID: *prime256v1 *$/ { p256 = 1 }
+            /^ *CA:TRUE/ { ca = 1 }
+            END { exit !(p256 && ca) }'
         ;;
     sct)
         echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
@@ -3549,6 +3558,10 @@ parse_command_line_options() {
             IGNORE_HOST_CN=1
             shift
             ;;
+        --ignore-p256-ca)
+            IGNORE_P256_CA=1
+            shift
+            ;;
         --ignore-sig-alg)
             NOSIGALG=1
             shift
@@ -4522,6 +4535,7 @@ main() {
     FORMAT=""
     HTTP_METHOD="HEAD"
     HTTP_REQUEST_URL="/"
+    IGNORE_P256_CA=""
     IGNORE_SSL_LABS_CACHE=""
     NMAP_BIN=""
     NO_PROXY=""
@@ -4530,6 +4544,7 @@ main() {
     OCSP="1" # enabled by default
     OCSP_IGNORE_ERRORS=""
     OCSP_IGNORE_TIMEOUT=""
+    P256_CAS=""
     PORT=""
     PROMETHEUS_OUTPUT_STATUS=""
     PROMETHEUS_OUTPUT_VALID=""
@@ -6543,6 +6558,15 @@ EOF
             MESSAGE="$(echo "${ISSUERS}" | sed 's/^/ISSUERS=/')"
             debuglog "${MESSAGE}"
 
+            # collect the CA certificates with a P-256 key: the first element is the
+            # certificate to be checked and files can contain further non-CA certificates
+            if [ "${CERT_IN_CHAIN}" -gt 1 ] && [ -z "${FIRST_ELEMENT_ONLY}" ] &&
+                { [ -z "${IGNORE_P256_CA}" ] || [ "${VERBOSE}" -gt 0 ]; } &&
+                extract_cert_attribute 'is_p256_ca' "${CERT_ELEMENT}"; then
+                ELEMENT_CN="$(extract_cert_attribute 'cn' "${CERT_ELEMENT}")"
+                P256_CAS="${P256_CAS:+${P256_CAS}, }element ${CERT_IN_CHAIN} (${ELEMENT_CN})"
+            fi
+
             CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
             if [ "${ELEMENT}" -ne 0 ] && [ $((ELEMENT - CERT_IN_CHAIN)) -lt 0 ]; then
                 break
@@ -7561,6 +7585,25 @@ ${WARNING}"
 
             verboselog "Skipping maximum validity test for non HTTP protocols"
 
+        fi
+
+    fi
+
+    ##############################################################################
+    # Check for CA certificates with a P-256 key
+    #
+    # Chrome, Firefox and Apple stop trusting them on 2027-03-15, Microsoft announced
+    # it for the roots (Windows on 2027-02-23 and Edge on 2027-03-15), see #586
+    #
+    # This is the last check since only the first warning is shown in the status line
+    if [ -n "${P256_CAS}" ]; then
+
+        P256_CAS_MESSAGE="CA certificate with a P-256 key (browsers may reject publicly trusted chains from 2027-03-15): ${P256_CAS}"
+
+        if [ -n "${IGNORE_P256_CA}" ]; then
+            verboselog "${OPENSSL_COMMAND} ${P256_CAS_MESSAGE}"
+        else
+            append_warning_message "${OPENSSL_COMMAND} ${P256_CAS_MESSAGE}"
         fi
 
     fi

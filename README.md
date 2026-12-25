@@ -146,6 +146,8 @@ Options:
                                    checked
       --ignore-ocsp-timeout        Ignore OCSP result when timeout occurs
                                    while checking
+      --ignore-p256-ca             Do not warn about CA certificates with a
+                                   P-256 key in the delivered chain
       --ignore-sct                 Do not check for signed certificate
                                    timestamps (SCT)
       --ignore-sig-alg             Do not check if the certificate was signed

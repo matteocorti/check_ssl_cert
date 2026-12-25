@@ -117,6 +117,93 @@ EOT
 
 }
 
+createTestKey() {
+    # $1 key type: rsa or the name of an elliptic curve
+    create_temporary_test_file
+    if [ "$1" = 'rsa' ]; then
+        ${OPENSSL} genrsa -out "${TEMPFILE}" 2048 >/dev/null 2>&1
+    else
+        ${OPENSSL} ecparam -name "$1" -genkey -noout -out "${TEMPFILE}"
+    fi
+}
+
+# creates a certificate chain (leaf, intermediate and root)
+#   $1 key type of the root
+#   $2 key type of the intermediate
+#   $3 key type of the leaf
+# the chain is stored in ${CHAIN} and the root certificate in ${ROOT}
+createTestChain() {
+
+    createTestKey "$1"
+    ROOT_KEY=${TEMPFILE}
+    createTestKey "$2"
+    INTERMEDIATE_KEY=${TEMPFILE}
+    createTestKey "$3"
+    LEAF_KEY=${TEMPFILE}
+
+    create_temporary_test_file
+    ROOT=${TEMPFILE}
+    create_temporary_test_file
+    INTERMEDIATE=${TEMPFILE}
+    create_temporary_test_file
+    LEAF=${TEMPFILE}
+    create_temporary_test_file
+    CSR=${TEMPFILE}
+    create_temporary_test_file
+    EXTENSIONS=${TEMPFILE}
+    create_temporary_test_file
+    CHAIN=${TEMPFILE}
+
+    cat <<EOT >"${EXTENSIONS}"
+[ ca ]
+basicConstraints = critical,CA:TRUE
+
+[ leaf ]
+basicConstraints = critical,CA:FALSE
+subjectAltName = DNS:localhost
+EOT
+
+    ${OPENSSL} req -new -key "${ROOT_KEY}" -subj '/CN=test-root' -out "${CSR}"
+    ${OPENSSL} x509 -req -in "${CSR}" -signkey "${ROOT_KEY}" -set_serial 1 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions ca -out "${ROOT}" 2>/dev/null
+
+    ${OPENSSL} req -new -key "${INTERMEDIATE_KEY}" -subj '/CN=test-intermediate' -out "${CSR}"
+    ${OPENSSL} x509 -req -in "${CSR}" -CA "${ROOT}" -CAkey "${ROOT_KEY}" -set_serial 2 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions ca -out "${INTERMEDIATE}" 2>/dev/null
+
+    ${OPENSSL} req -new -key "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}"
+    ${OPENSSL} x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 3 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
+
+    cat "${LEAF}" "${INTERMEDIATE}" "${ROOT}" >"${CHAIN}"
+
+}
+
+# checks ${CHAIN}
+#   $1    expected exit code
+#   $2    text expected in the output (nothing about P-256 is expected if empty)
+#   $3... additional options
+checkP256CA() {
+
+    EXPECTED_EXIT_CODE=$1
+    EXPECTED_TEXT=$2
+    shift 2
+
+    # shellcheck disable=SC2086
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct "$@")
+    EXIT_CODE=$?
+    echo "${OUTPUT}"
+
+    assertEquals "wrong exit code" "${EXPECTED_EXIT_CODE}" "${EXIT_CODE}"
+
+    if [ -n "${EXPECTED_TEXT}" ]; then
+        # Verbose messages end immediately after the list. Status lines can include performance data.
+        echo "${OUTPUT}" | sed 's/ |.*$//;s/ *$//;s/^.*2027-03-15): //' | grep -q -F -x "${EXPECTED_TEXT}"
+        assertEquals "'${EXPECTED_TEXT}' not in the output" 0 $?
+    else
+        echo "${OUTPUT}" | grep -q -F 'P-256'
+        assertEquals "unexpected P-256 message" 1 $?
+    fi
+
+}
+
 oneTimeSetUp() {
     # constants
 
@@ -735,6 +822,57 @@ testExpiringCertWithoutCNInChain() {
 
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
+}
+
+testP256IntermediateCA() {
+    createTestChain secp384r1 prime256v1 rsa
+    checkP256CA "${NAGIOS_WARNING}" 'element 2 (test-intermediate)'
+    # independent of the expiration checks
+    checkP256CA "${NAGIOS_WARNING}" 'element 2 (test-intermediate)' --ignore-exp
+}
+
+testP256RootCA() {
+    createTestChain prime256v1 secp384r1 secp384r1
+    checkP256CA "${NAGIOS_WARNING}" 'element 3 (test-root)'
+}
+
+testP256IntermediateAndRootCA() {
+    createTestChain prime256v1 prime256v1 prime256v1
+    checkP256CA "${NAGIOS_WARNING}" 'element 2 (test-intermediate), element 3 (test-root)'
+    checkP256CA "${NAGIOS_WARNING}" 'element 3 (test-root)' --skip-element 2
+    checkP256CA "${NAGIOS_WARNING}" 'element 2 (test-intermediate)' --element 2
+    checkP256CA "${NAGIOS_OK}" '' --element 1
+    checkP256CA "${NAGIOS_OK}" '' --first-element-only
+    checkP256CA "${NAGIOS_OK}" '' --ignore-p256-ca
+    checkP256CA "${NAGIOS_OK}" 'element 2 (test-intermediate), element 3 (test-root)' --ignore-p256-ca --verbose
+}
+
+testP256CADoesNotHideCritical() {
+    createTestChain secp384r1 prime256v1 rsa
+    checkP256CA "${NAGIOS_CRITICAL}" '' -m wrong.com
+}
+
+testP256Leaf() {
+    # only the keys of the CAs are relevant
+    createTestChain secp384r1 secp384r1 prime256v1
+    checkP256CA "${NAGIOS_OK}" ''
+    createTestChain rsa rsa prime256v1
+    checkP256CA "${NAGIOS_OK}" ''
+    # a file with a leaf after the CAs
+    cat "${LEAF}" "${INTERMEDIATE}" "${ROOT}" "${LEAF}" >"${CHAIN}"
+    checkP256CA "${NAGIOS_OK}" ''
+}
+
+testOther256BitCurveCA() {
+    createTestChain secp256k1 secp256k1 rsa
+    checkP256CA "${NAGIOS_OK}" ''
+}
+
+testP256SelfSigned() {
+    # a single certificate marked as CA is not an intermediate or root CA
+    createTestChain prime256v1 rsa rsa
+    CHAIN=${ROOT}
+    checkP256CA "${NAGIOS_OK}" '' --selfsigned --allow-empty-san -m test-root
 }
 
 testMaxDateOn32BitSystems() {

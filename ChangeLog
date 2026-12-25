@@ -2,6 +2,11 @@
 
         * check_ssl_cert: Fixed --dane passing the TLSA records to OpenSSL split at the blanks
 
+2026-12-25  Sabyasachi Panda
+
+        * check_ssl_cert: Added a warning if a CA certificate in the delivered
+        chain has a P-256 key, and --ignore-p256-ca to disable it (#586)
+
 2026-12-24  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert (fetch_certificate): Fixed a regression in the bareos and tls protocols introduced

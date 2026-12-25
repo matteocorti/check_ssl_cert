@@ -82,6 +82,8 @@
 --ignore-ocsp-timeout;Ignore OCSP result when timeout occurs
 --ignore-ocsp-timeout;while checking
 --ignore-ocsp;Do not check revocation with OCSP
+--ignore-p256-ca;Do not warn about CA certificates with a
+--ignore-p256-ca;P-256 key in the delivered chain
 --ignore-sct;Do not check for signed certificate
 --ignore-sct;timestamps (SCT)
 --ignore-sig-alg;Do not check if the certificate was signed
