@@ -499,6 +499,11 @@ Skip checks on the Nth cert element (can be specified multiple times)
 .BR "   --sni" " name"
 Set the TLS SNI (Server Name Indication) extension in the ClientHello message to 'name'
 .TP
+.BR "   --ssl-labs-email" " email"
+Use SSL Labs API v4 with a registered email address (see -L).
+Register the address with Qualys before use. Without this option, SSL Labs
+checks use the deprecated v3 API and print a warning to standard error.
+.TP
 .BR "   --ssl2"
 Force SSL version 2
 .TP

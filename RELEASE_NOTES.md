@@ -6,3 +6,4 @@
  * Use `--crl-cache DIR` to share CRLs between checks. Create a writable directory restricted to the monitoring user. Checks refresh entries after 300 minutes or at `nextUpdate`, whichever comes first. Set `--crl-cache-max-age` in minutes to change the interval (#567).
  * Use `--all-addresses` to check each distinct A and AAAA answer with `dig`. The plugin reports the overall status and a result per address. Use `-4` or `-6` to check one family. All addresses share the timeout (#577).
  * Use `--security-level 2` to reject RSA certificate keys shorter than 2048 bits. File checks now apply the requested level using `openssl verify -auth_level` and return UNKNOWN if unsupported (#501).
+ * Pass a registered email address with `--ssl-labs-email` to use SSL Labs API v4. Checks without an address use the deprecated v3 API and issue a warning (#522).

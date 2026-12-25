@@ -285,6 +285,8 @@ Options:
       --sni name                   Set the TLS SNI (Server Name Indication)
                                    extension in the ClientHello message to
                                    'name'
+      --ssl-labs-email email       Use SSL Labs API v4 with a registered
+                                   email address (see -L)
       --ssl2                       Force SSL version 2
       --ssl3                       Force SSL version 3
    -t,--timeout seconds            Timeout after the specified time
@@ -393,12 +395,19 @@ are checking a server with virtual hosts.
 
 ## SSL Labs
 
-If `-L` or `--check-ssl-labs` are specified, the plugin will check the
-cached status using the [SSL Labs Assessment API](https://www.ssllabs.com/about/terms.html).
+Use `--ssl-labs-email` with `-L`, `--check-ssl-labs` or `--all` to request
+an assessment through SSL Labs API v4. First [register your organization
+email with Qualys](https://github.com/ssllabs/ssllabs-scan/blob/master/ssllabs-api-docs-v4.md#register-for-scan-api-initiation-and-result-fetching-)
+and review the [SSL Labs terms](https://www.ssllabs.com/about/terms.html).
 
-The plugin will ask for a cached result (maximum age 1 day) to avoid
-too many checks. The first time you issue the check you could therefore
-get an outdated result.
+```sh
+check_ssl_cert -H www.example.org -L A --ssl-labs-email monitoring@example.org
+```
+
+The plugin sends the registered address in the HTTP `email` header on
+every assessment request. It does not register the address automatically.
+Without an address, it uses the deprecated v3 API and warns on stderr.
+Use `--ignore-ssl-labs-cache` to request a fresh assessment.
 
 ## Root Certificate
 

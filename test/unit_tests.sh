@@ -1203,6 +1203,52 @@ testOther256BitCurveCA() {
     checkP256CA "${NAGIOS_OK}" ''
 }
 
+testSSLLabsAPI() {
+    createSelfSignedCertificate 90 >/dev/null
+    create_temporary_test_file
+    LABS_CURL=${TEMPFILE}
+    create_temporary_test_file
+    LABS_ARGS=${TEMPFILE}
+    create_temporary_test_file
+    LABS_RESPONSE=${TEMPFILE}
+    cat >"${LABS_CURL}" <<EOF_CURL
+#!/bin/sh
+if [ "\$1" = --manual ]; then
+    echo --proxy
+    exit 0
+fi
+printf '%s\\n' "\$@" >>"${LABS_ARGS}"
+cat "${LABS_RESPONSE}"
+EOF_CURL
+    chmod +x "${LABS_CURL}"
+    set -- -f "${CERTIFICATE}" --selfsigned --ignore-sct --ignore-ocsp --ignore-crl --allow-empty-san --curl-bin "${LABS_CURL}" -L A --sni tls.example.org
+    echo '{"status":"READY","endpoints":[{"grade":"A"}]}' >"${LABS_RESPONSE}"
+    output=$("${SCRIPT}" "$@" --ssl-labs-email admin+tls@example.org --ignore-ssl-labs-cache)
+    assertEquals "v4 assessment" 0 "$?"
+    assertContains "grade reported" "${output}" 'SSL Labs grade: A'
+    assertContains "v4 request" "$(cat "${LABS_ARGS}")" 'https://api.ssllabs.com/api/v4/analyze?host=tls.example.org&startNew=on'
+    assertContains "registered address in one header" "$(cat "${LABS_ARGS}")" 'email: admin+tls@example.org'
+
+    : >"${LABS_ARGS}"
+    echo '{"errors":[{"message":"Email is not registered"}]}' >"${LABS_RESPONSE}"
+    output=$("${SCRIPT}" "$@" --ssl-labs-email admin@example.org --timeout 15)
+    assertEquals "registration error" 2 "$?"
+    assertContains "API error returned immediately" "${output}" 'Email is not registered'
+    assertNotContains "no downgrade on v4 error" "$(cat "${LABS_ARGS}")" '/v3/'
+
+    : >"${LABS_ARGS}"
+    echo '{"status":"READY","endpoints":[{"grade":"B"}]}' >"${LABS_RESPONSE}"
+    output=$("${SCRIPT}" "$@" 2>&1)
+    assertEquals "legacy grade below threshold" 2 "$?"
+    assertContains "legacy warning" "${output}" 'deprecated'
+    assertContains "legacy request" "$(cat "${LABS_ARGS}")" '/api/v3/analyze?host=tls.example.org'
+    assertNotContains "legacy request has no email" "$(cat "${LABS_ARGS}")" 'email:'
+
+    output=$("${SCRIPT}" "$@" --ssl-labs-email 'admin@example.org
+X-Test: invalid')
+    assertEquals "reject multiline addresses" 3 "$?"
+}
+
 testSecurityLevelFiles() {
     if ! "${OPENSSL}" verify -help 2>&1 | grep -q -- '-auth_level'; then
         echo "Skipping security level tests without openssl verify -auth_level"

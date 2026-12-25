@@ -1,5 +1,11 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (fetch_ssl_labs, parse_command_line_options): Use
+        SSL Labs API v4 with --ssl-labs-email and v3 otherwise. Report API
+        errors without waiting for the polling timeout (#522).
+        * test/unit_tests.sh (testSSLLabsAPI): Test both API versions.
+        * README.md, check_ssl_cert.1, check_ssl_cert.completion,
+        check_ssl_cert_icinga2.conf, utils/help.txt: Add --ssl-labs-email.
         * check_ssl_cert (parse_command_line_options, fetch_certificate):
         Apply --security-level to certificate files and bundles and report
         the OpenSSL key or signature strength diagnostic (#501).

@@ -196,6 +196,8 @@
 --sni name;'name'
 --sni name;Set the TLS SNI (Server Name Indication)
 --sni name;extension in the ClientHello message to
+--ssl-labs-email email;Use SSL Labs API v4 with a registered
+--ssl-labs-email email;email address (see -L)
 --ssl2;Force SSL version 2
 --ssl3;Force SSL version 3
 --temp dir;Directory where to store the temporary

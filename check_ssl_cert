@@ -573,6 +573,8 @@ usage() {
     echo "      --sni name                   Set the TLS SNI (Server Name Indication)"
     echo "                                   extension in the ClientHello message to"
     echo "                                   'name'"
+    echo "      --ssl-labs-email email       Use SSL Labs API v4 with a registered"
+    echo "                                   email address (see -L)"
     echo "      --ssl2                       Force SSL version 2"
     echo "      --ssl3                       Force SSL version 3"
     # Delimiter at 78 chars ############################################################
@@ -2791,6 +2793,18 @@ ${element_cn}"
 }
 
 ################################################################################
+# Keep the registered email out of the URL and send it on every poll.
+fetch_ssl_labs() {
+    if [ -n "${SSL_LABS_EMAIL}" ]; then
+        set -- --header "email: ${SSL_LABS_EMAIL}"
+    else
+        set --
+    fi
+    # shellcheck disable=SC2086,SC2248
+    exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent "$@" "${SSL_LABS_URL}${IGNORE_SSL_LABS_CACHE}"
+}
+
+################################################################################
 # Converts SSL Labs or nmap grades to a numeric value
 #   (see https://www.ssllabs.com/downloads/SSL_Server_Rating_Guide.pdf and
 #    https://nmap.org/nsedoc/scripts/ssl-enum-ciphers.html)
@@ -4097,6 +4111,17 @@ parse_command_line_options() {
             SSL_LAB_CRIT_ASSESSMENT="$2"
             shift 2
             ;;
+        --ssl-labs-email)
+            check_option_argument '--ssl-labs-email' "$2"
+            check_option "${SSL_LABS_EMAIL}" '--ssl-labs-email'
+            # The address is sent as an HTTP header on every v4 request.
+            case "$2" in
+            *[[:space:][:cntrl:]]* | *@*@* | @* | *@) unknown "Invalid --ssl-labs-email address" ;;
+            *@*) SSL_LABS_EMAIL=$2 ;;
+            *) unknown "Invalid --ssl-labs-email address" ;;
+            esac
+            shift 2
+            ;;
         --check-ssl-labs-warn)
             check_option_argument '--check-ssl-labs-warn' "$2"
             check_option "${SSL_LAB_WARN_ASSESTMENT}" '--check-ssl-labs-warn'
@@ -4755,6 +4780,7 @@ main() {
     HTTP_REQUEST_URL="/"
     IGNORE_P256_CA=""
     IGNORE_SSL_LABS_CACHE=""
+    SSL_LABS_EMAIL=""
     NMAP_BIN=""
     NO_PROXY=""
     NO_PROXY_CURL=""
@@ -7495,7 +7521,16 @@ ${WARNING}"
     # Check SSL Labs
     if [ -n "${SSL_LAB_CRIT_ASSESSMENT}" ]; then
 
-        TIMEOUT_REASON='SSL Lab assesstment'
+        TIMEOUT_REASON='SSL Labs assessment'
+        if [ -n "${SSL_LABS_EMAIL}" ]; then
+            SSL_LABS_API=v4
+        else
+            SSL_LABS_API=v3
+            if [ -z "${QUIET}" ]; then
+                echo "SSL Labs API v3 is deprecated. Use --ssl-labs-email with a registered address for API v4." >&2
+            fi
+        fi
+        SSL_LABS_URL="https://api.ssllabs.com/api/${SSL_LABS_API}/analyze?host=${SNI:-${HOST_NAME}}"
 
         create_temporary_file
         JSON=${TEMPFILE}
@@ -7503,20 +7538,8 @@ ${WARNING}"
 
         while true; do
 
-            debuglog "http_proxy  = ${http_proxy}"
-            debuglog "HTTPS_PROXY = ${HTTPS_PROXY}"
-            debuglog "executing ${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${CURL_QUIC} ${INETPROTO} --silent \"https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}\""
-
-            if [ -n "${SNI}" ]; then
-                # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent "https://api.ssllabs.com/api/v2/analyze?host=${SNI}${IGNORE_SSL_LABS_CACHE}"
-                CURL_RETURN_CODE=$?
-            else
-                # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent "https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}"
-                CURL_RETURN_CODE=$?
-            fi
-
+            fetch_ssl_labs
+            CURL_RETURN_CODE=$?
             debuglog "curl return code = ${CURL_RETURN_CODE}"
 
             if [ "${CURL_RETURN_CODE}" -ne 0 ]; then
@@ -7526,22 +7549,12 @@ ${WARNING}"
                 fi
 
                 if [ "${CURL_RETURN_CODE}" -eq 35 ]; then
-
-                    debuglog "curl returned ${CURL_RETURN_CODE}: ${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${INETPROTO} --silent \"https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}\""
-
                     critical "Error checking SSL Labs: TLS handshake error"
-
                 else
-
-                    debuglog "curl returned ${CURL_RETURN_CODE}: ${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${INETPROTO} --silent \"https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}${IGNORE_SSL_LABS_CACHE}\""
-
                     critical "Error checking SSL Labs: curl returned ${CURL_RETURN_CODE}, see 'man curl' for details"
-
                 fi
-
             fi
 
-            debuglog "Checking SSL Labs: ${CURL_BIN} ${CURL_PROXY} ${CURL_PROXY_ARGUMENT} ${INETPROTO} --silent \"https://api.ssllabs.com/api/v2/analyze?host=${HOST_NAME}\""
             if [ "${DEBUG}" -gt 0 ]; then
                 sed 's/^/[DBG] SSL Labs JSON/' "${JSON}" 1>&2
                 echo 1>&2
@@ -7550,7 +7563,7 @@ ${WARNING}"
             # We clear the cache only on the first run
             IGNORE_SSL_LABS_CACHE=""
 
-            if "${GREP_BIN}" -F -q 'Running[ ]at[ ]full[ ]capacity.[ ]Please[ ]try[ ]again[ ]later' "${JSON}"; then
+            if "${GREP_BIN}" -F -q 'Running at full capacity' "${JSON}"; then
                 verboselog '  SSL Labs running at full capacity'
             else
 
@@ -7625,19 +7638,16 @@ ${WARNING}"
                     verboselog "  SSL Labs resolving the domain name" 2
                     ;;
                 *)
-                    # Try to extract a message
+                    # API errors (including registration failures) have no status.
+                    # Retrying them would hide the diagnostic behind a timeout.
 
                     if [ -n "${IGNORE_SSL_LABS_ERRORS}" ]; then
                         break
                     fi
 
-                    SSL_LABS_ERROR_MESSAGE=$(sed 's/.*"message":[ ]*"\([^"]*\)".*/\1/' "${JSON}")
-
-                    if [ -z "${SSL_LABS_ERROR_MESSAGE}" ]; then
-                        SSL_LABS_ERROR_MESSAGE="cat ${JSON}"
-                    fi
-
-                    prepend_critical_message "Cannot check status on SSL Labs: ${SSL_LABS_ERROR_MESSAGE}"
+                    SSL_LABS_ERROR_MESSAGE=$(sed -n 's/.*"message":[ ]*"\([^"]*\)".*/\1/p' "${JSON}" | head -n 1)
+                    prepend_critical_message "Cannot check status on SSL Labs: ${SSL_LABS_ERROR_MESSAGE:-invalid API response}"
+                    break
                     ;;
                 esac
 
