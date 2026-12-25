@@ -4501,6 +4501,43 @@ $2"
 }
 
 ################################################################################
+# Process OpenSSL verification errors from the handshake.
+check_verification_errors() {
+    if [ -n "${NOAUTH}" ]; then
+        return 0
+    fi
+
+    # Expiry is checked separately. A failure at one depth must not mask
+    # unrelated verification errors elsewhere in the chain.
+    verification_errors=$(LC_ALL=C tr -d '\000' <"${ERROR}" | sed -e '/^verify error:/!d' -e 's/^verify error:num=[0-9][0-9]*://')
+    if [ -z "${verification_errors}" ]; then
+        verboselog "The certificate was successfully verified"
+        return 0
+    fi
+
+    if echo "${verification_errors}" | "${GREP_BIN}" -q '^self[ -]signed certificate'; then
+        if [ -z "${SELFSIGNED}" ]; then
+            prepend_critical_message "Cannot verify certificate, self signed certificate"
+        else
+            SELFSIGNEDCERT="self signed "
+        fi
+    fi
+
+    if echo "${verification_errors}" | "${GREP_BIN}" -q '^unable to get local issuer certificate'; then
+        if [ -z "${IGNORE_INCOMPLETE_CHAIN}" ]; then
+            prepend_critical_message "Cannot verify certificate, cannot verify certificate chain (local issuer certificate)"
+        fi
+        # OpenSSL may also report error 21 for the same incomplete chain.
+        verification_errors=$(echo "${verification_errors}" | sed '/^unable to verify the first certificate/d')
+    fi
+
+    details=$(echo "${verification_errors}" | sed '/^certificate has expired/d; /^self[ -]signed certificate/d; /^unable to get local issuer certificate/d')
+    if [ -n "${details}" ]; then
+        prepend_critical_message "Cannot verify certificate: ${details}"
+    fi
+}
+
+################################################################################
 # Main
 ################################################################################
 main() {
@@ -7490,43 +7527,7 @@ ${WARNING}"
 
     ################################################################################
     # Check if the certificate was verified
-    if [ -z "${NOAUTH}" ] && ascii_grep '^verify[ ]error:' "${ERROR}"; then
-
-        debuglog 'Checking if the certificate was self signed'
-
-        if ascii_grep '^verify[ ]error:num=[0-9][0-9]*:self[ -]signed[ ]certificate' "${ERROR}"; then
-
-            debuglog 'Self signed certificate'
-
-            if [ -z "${SELFSIGNED}" ]; then
-                prepend_critical_message "Cannot verify certificate, self signed certificate"
-            else
-                SELFSIGNEDCERT="self signed "
-            fi
-
-        elif ascii_grep '^verify[ ]error:num=[0-9][0-9]*:certificate[ ]has[ ]expired' "${ERROR}"; then
-
-            debuglog 'Cannot verify since the certificate has expired.'
-        elif ascii_grep '^verify[ ]error:num=[0-9][0-9]*:unable to get local issuer certificate' "${ERROR}"; then
-            if [ -z "${IGNORE_INCOMPLETE_CHAIN}" ]; then
-                prepend_critical_message "Cannot verify certificate, cannot verify certificate chain (local issuer certificate)"
-            fi
-        else
-
-            DEBUG_MESSAGE="$(sed 's/^/Error: /' "${ERROR}")"
-            debuglog "${DEBUG_MESSAGE}"
-
-            # Process errors
-            details=$("${GREP_BIN}" '^verify error:' "${ERROR}" | sed 's/verify error:num=[0-9]*://')
-            prepend_critical_message "Cannot verify certificate: ${details}"
-
-        fi
-
-    else
-
-        verboselog "The certificate was successfully verified"
-
-    fi
+    check_verification_errors
 
     ##############################################################################
     # Check for Signed Certificate Timestamps (SCT)

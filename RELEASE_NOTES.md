@@ -1,3 +1,1 @@
- * The plugin now returns WARNING by default when the delivered chain contains a P-256 CA certificate. Existing checks may start alerting after upgrading. Browsers may reject affected publicly trusted chains from 15 March 2027. For private CAs, use `--ignore-p256-ca` to suppress the warning. Add `--verbose` to list affected certificates even when the warning is suppressed.
- * Fixed a regression introduced in version 2.104.0 that caused `--dane` to fail when TLSA records were present.
-  * Fixed a regression in certificate name validation when using --match with IP addresses and corrected IPv6 address handling in nmap cipher and protocol checks (#559).
+ * Checks that previously returned `OK` may now report `CRITICAL` when OpenSSL detects both an expired certificate and a missing issuer. The expiry no longer masks other verification errors (#511).

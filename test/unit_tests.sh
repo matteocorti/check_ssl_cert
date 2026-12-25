@@ -1039,6 +1039,38 @@ testChainOK() {
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
+# Variables and function stubs are consumed by the sourced plugin.
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testExpiredCAWithVerificationErrors() {
+    create_temporary_test_file
+    runVerificationCheck() (
+        GREP_BIN=$(command -v grep)
+        DEBUG=0
+        VERBOSE=0
+        ERROR=${TEMPFILE}
+        IGNORE_INCOMPLETE_CHAIN=$1
+        NOAUTH=$2
+        prepend_critical_message() {
+            echo "$1"
+        }
+        check_verification_errors
+    )
+
+    echo 'verify error:num=10:certificate has expired' >"${TEMPFILE}"
+    assertEquals "expiry is checked separately" "" "$(runVerificationCheck)"
+
+    echo 'verify error:num=20:unable to get local issuer certificate' >>"${TEMPFILE}"
+    echo 'verify error:num=21:unable to verify the first certificate' >>"${TEMPFILE}"
+    assertEquals "expired CA must not hide a missing issuer" \
+        "Cannot verify certificate, cannot verify certificate chain (local issuer certificate)" "$(runVerificationCheck)"
+    assertEquals "explicitly ignored missing issuer" "" "$(runVerificationCheck 1)"
+
+    echo 'verify error:num=7:certificate signature failure' >>"${TEMPFILE}"
+    assertEquals "independent verification failure" "Cannot verify certificate: certificate signature failure" "$(runVerificationCheck 1)"
+    echo 'verify error:num=7:certificate signature failure' >"${TEMPFILE}"
+    assertEquals "authentication disabled" "" "$(runVerificationCheck 1 1)"
+}
+
 testSkipElementDate() {
     CERT_SHORT=$(createSelfSignedCertificate 30)
     # Distinct subjects prevent unrelated self-signed certificates from being

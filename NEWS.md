@@ -1,5 +1,7 @@
 # News
 
+* Unreleased
+  * Fixed a false `OK` result when an expired CA certificate masked an incomplete certificate chain (#511).
 * 2026-12-25 Version 2.106.0
   * Fixed `--dane` splitting TLSA records into multiple OpenSSL arguments (#590).
   * The plugin now returns WARNING by default when the delivered chain contains a P-256 CA certificate. Existing checks may start alerting after upgrading. Browsers may reject affected publicly trusted chains from 15 March 2027. For private CAs, use `--ignore-p256-ca` to suppress the warning. Add `--verbose` to list affected certificates even when the warning is suppressed.

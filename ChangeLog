@@ -1,5 +1,12 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (check_verification_errors): Handle verification
+        errors independently so an expired CA certificate cannot mask
+        a missing issuer or another verification failure (#511).
+
+        * test/unit_tests.sh (testExpiredCAWithVerificationErrors): Cover
+        mixed verification errors, --ignore-incomplete-chain and --noauth.
+
         * check_ssl_cert: Check only explicit --match names for IP targets
         and pass unbracketed IPv6 addresses to nmap (#559).
 
