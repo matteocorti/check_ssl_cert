@@ -178,6 +178,8 @@ Options:
    -K,--clientkey path             Use client certificate key to authenticate
    -L,--check-ssl-labs grade       SSL Labs assessment (please check
                                    https://www.ssllabs.com/about/terms.html)
+      --last-element-only          Check only the last certificate in the
+                                   delivered chain
       --long-output list           Append the specified comma separated (no
                                    spaces) list of attributes to the plugin
                                    output on additional lines

@@ -1,5 +1,11 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (check_endpoint): Add --last-element-only to select
+        the final certificate for issuer, expiry and revocation checks (#549).
+        * test/unit_tests.sh (testLastElementOnly): Test chains with and
+        without the root, single certificates and conflicting options.
+        * README.md, check_ssl_cert.1, check_ssl_cert.completion,
+        check_ssl_cert_icinga2.conf, utils/help.txt: Document the option.
         * check_ssl_cert (check_endpoint): Warn when --check-chain finds an
         unnecessary root in a delivered chain of multiple certificates (#547).
         * test/unit_tests.sh (testRootInDeliveredChain): Check the exit code,

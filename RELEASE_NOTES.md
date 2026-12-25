@@ -8,3 +8,4 @@
  * Use `--security-level 2` to reject RSA certificate keys shorter than 2048 bits. File checks now apply the requested level using `openssl verify -auth_level` and return UNKNOWN if unsupported (#501).
  * Pass a registered email address with `--ssl-labs-email` to use SSL Labs API v4. Checks without an address use the deprecated v3 API and issue a warning (#522).
  * An extra root certificate now triggers WARNING (exit 1) instead of CRITICAL (exit 2) with `--check-chain`. Other certificate failures can still trigger CRITICAL (#547).
+ * Use `--last-element-only` to monitor expiry and revocation of the last certificate the server sends. Alerts and performance data retain its position in the chain (#549).

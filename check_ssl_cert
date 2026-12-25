@@ -457,6 +457,8 @@ usage() {
     # Delimiter at 78 chars ############################################################
     echo "   -L,--check-ssl-labs grade       SSL Labs assessment (please check "
     echo "                                   https://www.ssllabs.com/about/terms.html)"
+    echo "      --last-element-only          Check only the last certificate in the"
+    echo "                                   delivered chain"
     echo "      --long-output list           Append the specified comma separated (no"
     echo "                                   spaces) list of attributes to the plugin"
     echo "                                   output on additional lines"
@@ -3612,6 +3614,10 @@ parse_command_line_options() {
         -h | --help | -\?)
             usage
             ;;
+        --last-element-only)
+            LAST_ELEMENT_ONLY=1
+            shift
+            ;;
         --first-element-only)
             FIRST_ELEMENT_ONLY=1
             shift
@@ -4814,6 +4820,7 @@ main() {
     # https://support.apple.com/en-us/HT211025
     NOT_VALID_LONGER_THAN=""
     FIRST_ELEMENT_ONLY=""
+    LAST_ELEMENT_ONLY=""
 
     # Set the default temp dir if not set
     if [ -z "${TMPDIR}" ]; then
@@ -4836,6 +4843,10 @@ main() {
     fi
 
     parse_command_line_options "$@"
+
+    if [ -n "${LAST_ELEMENT_ONLY}" ] && { [ -n "${FIRST_ELEMENT_ONLY}" ] || [ -n "${ELEMENT_SPECIFIED}" ] || [ -n "${SKIP_ELEMENT}" ]; }; then
+        unknown "--last-element-only cannot be combined with --first-element-only, --element or --skip-element"
+    fi
 
     if ! [ -x "${GREP_BIN}" ]; then
         unknown "${GREP_BIN} in not executable"
@@ -6799,8 +6810,12 @@ EOF
 
         debuglog "Checking certificate chain"
 
-        # start with first certificate
-        CERT_IN_CHAIN=1
+        # Keep the original numbering for diagnostics and performance data.
+        CHAIN_START=1
+        if [ -n "${LAST_ELEMENT_ONLY}" ] && [ "${NUM_CERTIFICATES}" -gt 0 ]; then
+            CHAIN_START=${NUM_CERTIFICATES}
+        fi
+        CERT_IN_CHAIN=${CHAIN_START}
         while [ "${CERT_IN_CHAIN}" -le "${NUM_CERTIFICATES}" ]; do
 
             debuglog "    extracting issuer for element ${CERT_IN_CHAIN}"
@@ -7288,10 +7303,6 @@ EOF
             DATE_TMP="$(cat "${CERT}")"
             check_cert_end_date "${DATE_TMP}"
         else
-            # count the certificates in the chain
-            NUM_CERTIFICATES=$("${GREP_BIN}" -F -c -- "-BEGIN CERTIFICATE-" "${CERT}")
-            debuglog "Number of certificates in CA chain: $((NUM_CERTIFICATES))"
-
             # a file could contain more than one certificate for the same CN
             # if both a valid and an expired certificate for the same CN are present
             # browsers usually do not complain (see #416)
@@ -7301,7 +7312,7 @@ EOF
             CN_EXPIRED_CRITICAL=''
             CN_EXPIRED_WARNING=''
 
-            CERT_IN_CHAIN=1
+            CERT_IN_CHAIN=${CHAIN_START}
             while [ "${CERT_IN_CHAIN}" -le "${NUM_CERTIFICATES}" ]; do
 
                 debuglog '------------------------------------------------------------------------------'

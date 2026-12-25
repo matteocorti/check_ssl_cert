@@ -316,6 +316,12 @@ Use client certificate key to authenticate
 .BR "-L,--check-ssl-labs grade"
 SSL Labs assessment (please check https://www.ssllabs.com/about/terms.html). Critical if the grade is lower than specified.
 .TP
+.BR "   --last-element-only"
+Check only the last certificate in the delivered chain for expiry and revocation.
+This may be an intermediate CA if the server omits the root.
+Hostname and trust checks still apply. Cannot be combined with
+--first-element-only, --element or --skip-element.
+.TP
 .BR "   --long-output" " list"
 Append the specified comma separated (no spaces) list of attributes to the plugin output on additional lines.
 Valid attributes are: enddate, startdate, subject, issuer, modulus, serial, hash, email, ocsp_uri and fingerprint. 'all' will include all the available attributes.

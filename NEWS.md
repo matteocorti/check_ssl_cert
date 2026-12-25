@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Added `--last-element-only` to check the last certificate regardless of chain length (#549).
   * `--check-chain` now reports WARNING for an unnecessary root certificate in the delivered chain (#547).
   * Added `--ssl-labs-email` for SSL Labs API v4 assessments (#522).
   * `--security-level` now checks certificate files and bundles for weak keys and signatures (#501).

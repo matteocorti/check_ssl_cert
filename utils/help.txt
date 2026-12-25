@@ -108,6 +108,8 @@
 --issuer-cert-cache dir;certificates cache
 --jks-alias alias;(requires --file)
 --jks-alias alias;Alias name of the Java KeyStore entry
+--last-element-only;Check only the last certificate in the
+--last-element-only;delivered chain
 --long-output list;'all' will include all the available
 --long-output list;Append the specified comma separated (no
 --long-output list;Valid attributes are:

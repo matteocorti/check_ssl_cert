@@ -1441,6 +1441,32 @@ testTDSWithoutMemoryBIO() {
     assertEquals "TDS fallback must retrieve the server certificate" 0 "$?"
 }
 
+testLastElementOnly() {
+    createTestChain rsa rsa rsa
+    # Reissue the leaf with a shorter lifetime than either CA.
+    "${OPENSSL}" x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 4 -days 25 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
+    cat "${LEAF}" "${INTERMEDIATE}" "${ROOT}" >"${CHAIN}"
+    set -- --last-element-only --rootcert-file "${ROOT}" --ignore-sct --ignore-ocsp --ignore-crl
+    output=$("${SCRIPT}" "$@" -f "${CHAIN}" --warning 40)
+    assertEquals "ignore earlier expiring leaf" "${NAGIOS_OK}" "$?"
+    assertContains "root performance data" "${output}" "|days_chain_elem3="
+    assertNotContains "no leaf data" "${output}" "days_chain_elem1="
+    assertNotContains "no intermediate data" "${output}" "days_chain_elem2="
+
+    cat "${LEAF}" "${INTERMEDIATE}" >"${CHAIN}"
+    output=$("${SCRIPT}" "$@" -f "${CHAIN}" --warning 100)
+    assertEquals "intermediate warning" "${NAGIOS_WARNING}" "$?"
+    assertContains "last delivered certificate" "${output}" "element 2 (test-intermediate)"
+    assertContains "original element number" "${output}" "|days_chain_elem2="
+
+    output=$("${SCRIPT}" "$@" -f "${ROOT}" --selfsigned --allow-empty-san --match test-root)
+    assertEquals "single certificate" "${NAGIOS_OK}" "$?"
+    assertContains "only element" "${output}" "|days_chain_elem1="
+
+    output=$("${SCRIPT}" "$@" -f "${CHAIN}" --first-element-only)
+    assertEquals "conflicting selectors" "${NAGIOS_UNKNOWN}" "$?"
+}
+
 testSkipElementDate() {
     CERT_SHORT=$(createSelfSignedCertificate 30)
     # Distinct subjects prevent unrelated self-signed certificates from being
