@@ -1,5 +1,12 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (check_all_addresses, check_endpoint): Add
+        --all-addresses to check distinct DNS answers and report individual
+        results with an aggregate status (#577).
+        * test/unit_tests.sh (testAllAddresses): Cover address families,
+        duplicate answers, mixed statuses and failed lookups.
+        * README.md, check_ssl_cert.1, utils/help.txt, check_ssl_cert.completion,
+        check_ssl_cert_icinga2.conf: Document and expose --all-addresses.
         * check_ssl_cert (check_crl, crl_cache_hit, cache_crl): Cache CRLs
         by URL and refresh on demand at the configured age or nextUpdate.
         Publish complete files atomically for concurrent checks (#567).

@@ -298,6 +298,8 @@ usage() {
     echo "                                   certs"
     echo "      --all                        Enable all the possible optional checks"
     echo "                                   at the maximum level"
+    echo "      --all-addresses              Check every DNS address using dig"
+    echo "                                   Use -4 or -6 to limit the address family"
     echo "      --all-local                  Enable all the possible optional checks"
     echo "                                   at the maximum level (without SSL-Labs)"
     echo "      --allow-empty-san            Allow certificates without Subject"
@@ -2908,7 +2910,7 @@ fetch_certificate() {
 
     # with TDS we run a python script to fetch the certificate and then continue as with --file
     if [ -n "${PROTOCOL}" ] && [ "${PROTOCOL}" = 'tds' ]; then
-        get_tds_certificate "${HOST}" "${PORT}"
+        get_tds_certificate "${RESOLVE:-${HOST}}" "${PORT}"
 
         # we switch to a 'file check'
         PROTOCOL=
@@ -3401,6 +3403,9 @@ fetch_certificate() {
 #   $1 performance data in Nagios plugin format,
 #      see https://nagios-plugins.org/doc/guidelines.html#AEN200
 add_performance_data() {
+    if [ -n "${ALL_ADDRESSES}" ]; then
+        set -- "${endpoint}_$1"
+    fi
     if [ -z "${PERFORMANCE_DATA}" ]; then
         PERFORMANCE_DATA="|${1}"
     else
@@ -3463,6 +3468,10 @@ parse_command_line_options() {
             ;;
         --all)
             ALL=1
+            shift
+            ;;
+        --all-addresses)
+            ALL_ADDRESSES=1
             shift
             ;;
         --all-local)
@@ -4594,6 +4603,103 @@ check_verification_errors() {
 }
 
 ################################################################################
+# Resolve both families once. Each endpoint runs in its own subshell, sharing
+# the original timeout deadline but no certificate or status variables.
+check_all_addresses() {
+    if [ -n "${FILE}" ] || [ -n "${RESOLVE}" ] || [ -n "${RESOLVE_OVER_HTTP}" ] || [ -n "${DO_NOT_RESOLVE}" ]; then
+        unknown "--all-addresses cannot be combined with --file, --resolve, --resolve-over-http or --do-not-resolve"
+    fi
+    if [ "$(is_ip "${HOST}")" = 1 ] || ! printf '%s\n' "${HOST}" | "${GREP_BIN}" -Eq '^[a-zA-Z0-9_][.a-zA-Z0-9_-]*$'; then
+        unknown "--all-addresses requires a DNS hostname"
+    fi
+    check_required_prog "${DIG_BIN:-dig}"
+    DIG_BIN=${PROG}
+    case "${INETPROTO}" in
+    -4) set -- A ;;
+    -6) set -- AAAA ;;
+    *) set -- A AAAA ;;
+    esac
+
+    all_addresses=
+    address_count=0
+    passed=0
+    overall=OK
+    results=
+    for rr_type in "$@"; do
+        remaining=$((TIMEOUT - ($(date +%s) - START_TIME)))
+        if [ "${remaining}" -le 0 ]; then
+            critical "Timeout checking addresses for ${HOST}"
+        fi
+        if ! answer=$("${DIG_BIN}" +noall +comments +answer +tries=1 "+time=${remaining}" -q "${HOST}" -t "${rr_type}") ||
+            printf '%s\n' "${answer}" | "${GREP_BIN}" 'status:' | "${GREP_BIN}" -qv 'status: NOERROR,'; then
+            results="${results}
+[${rr_type}] DNS lookup failed for ${HOST}"
+            overall=UNKNOWN
+            continue
+        fi
+        addresses=$(printf '%s\n' "${answer}" | awk -v type="${rr_type}" '
+            $3 == "IN" && $4 == type && !seen[$5]++ {
+                if (type == "A" && $5 ~ /^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/) print $5
+                if (type == "AAAA" && $5 ~ /^[0-9a-fA-F:.]+$/ && index($5, ":")) print $5
+            }')
+        all_addresses="${all_addresses} ${addresses}"
+    done
+
+    for endpoint in ${all_addresses}; do
+        address_count=$((address_count + 1))
+        if [ "$(($(date +%s) - START_TIME))" -ge "${TIMEOUT}" ]; then
+            endpoint_output="Timeout checking ${HOST}"
+            endpoint_status=${STATUS_CRITICAL}
+        else
+            endpoint_output=$(RESOLVE="${endpoint}" check_endpoint)
+            endpoint_status=$?
+        fi
+        # A known critical failure takes precedence over an incomplete
+        # check, which in turn takes precedence over a warning.
+        case "${endpoint_status}:${overall}" in
+        2:*) overall=CRITICAL ;;
+        0:*) passed=$((passed + 1)) ;;
+        *:CRITICAL | *:UNKNOWN) ;;
+        1:*) overall=WARN ;;
+        *) overall=UNKNOWN ;;
+        esac
+        if [ -n "${PROMETHEUS}" ]; then
+            endpoint_output=$(printf '%s\n' "${endpoint_output}" | awk -v ip="${endpoint}" '
+                    /^cert_/ {
+                        if (!sub(/{/, "{address=\"" ip "\","))
+                            sub(/ /, "{address=\"" ip "\"} ")
+                        print
+                    }')
+            if [ -z "${endpoint_output}" ]; then
+                endpoint_output="cert_valid{address=\"${endpoint}\"} ${endpoint_status}"
+            fi
+            results="${results}
+${endpoint_output}"
+        else
+            results="${results}
+[${endpoint}] ${endpoint_output}"
+        fi
+    done
+
+    if [ "${address_count}" -eq 0 ]; then
+        unknown "No DNS addresses found for ${HOST}${results}"
+    fi
+    if [ -z "${QUIET}" ]; then
+        if [ -n "${PROMETHEUS}" ]; then
+            printf '%s\n' "${results}" | awk '/^cert_/ {print}'
+        else
+            printf '%s %s - %s, %s/%s addresses OK%s\n' "${SHORTNAME}" "${overall}" "${HOST}" "${passed}" "${address_count}" "${results}"
+        fi
+    fi
+    case "${overall}" in
+    OK) exit "${STATUS_OK}" ;;
+    WARN) exit "${STATUS_WARNING}" ;;
+    CRITICAL) exit "${STATUS_CRITICAL}" ;;
+    *) exit "${STATUS_UNKNOWN}" ;;
+    esac
+}
+
+################################################################################
 # Main
 ################################################################################
 main() {
@@ -4608,6 +4714,7 @@ main() {
 
     # Default values
 
+    ALL_ADDRESSES=""
     ALTNAMES=1                     # enabled by default
     NAMES_TO_BE_CHECKED="__HOST__" # enabled by default
     CRITICAL_DAYS=15
@@ -5092,6 +5199,14 @@ main() {
     fi
 
     ##############################################################################
+    if [ -n "${ALL_ADDRESSES}" ]; then
+        check_all_addresses
+    else
+        check_endpoint
+    fi
+}
+
+check_endpoint() {
     # Check if the host can be resolved
 
     if [ -n "${DO_NOT_RESOLVE}" ] && [ -n "${RESOLVE_OVER_HTTP}" ]; then
@@ -5277,14 +5392,14 @@ main() {
 
         debuglog "Forcing ${HOST} to resolve to ${RESOLVE}"
 
-        if echo "${RESOLVE}" | "${GREP_BIN}" -q '^[a-fA-F0-9].*:'; then
+        if echo "${RESOLVE}" | "${GREP_BIN}" -q '^[a-fA-F0-9:]*:'; then
             debuglog "--resolve with an IPv6 (${RESOLVE}) without brackets: adding ([${RESOLVE}])"
             RESOLVE="[${RESOLVE}]"
         fi
 
         HOST_ADDR="${RESOLVE}"
         HOST_NAME="${HOST}"
-        SNI="${HOST}"
+        SNI="${SNI:-${HOST}}"
 
     else
 
@@ -7890,7 +8005,7 @@ if len(sys.argv) != 3:
         print("Usage: {} <hostname> <port>".format(sys.argv[0]))
         sys.exit(1)
 
-hostname = sys.argv[1]
+hostname = sys.argv[1].strip("[]")
 port = int(sys.argv[2])
 
 
@@ -7927,7 +8042,7 @@ else:
     write_tls = relay.sendall
 
 # create an INET, STREAMing socket
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s = socket.socket(socket.AF_INET6 if ":" in hostname else socket.AF_INET, socket.SOCK_STREAM)
 s.setblocking(0)
 s.settimeout(1)
 
@@ -7967,7 +8082,7 @@ for i in range(0,5):
     write_tls(data)
 ____PYTHON
 
-    exec_with_timeout "" "${FILE}" "" "${PYTHON_BIN}" "${PYTHON_SCRIPT}" "${HOST}" "${PORT}"
+    exec_with_timeout "" "${FILE}" "" "${PYTHON_BIN}" "${PYTHON_SCRIPT}" "$1" "$2"
 
 }
 

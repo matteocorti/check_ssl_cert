@@ -879,6 +879,80 @@ checkIPMatch() {
     assertEquals "IP target with $*" "${EXPECTED}" "$?"
 }
 
+# shellcheck disable=SC2034,SC2329,SC2317
+testAllAddresses() {
+    create_temporary_test_file
+    resolver=${TEMPFILE}
+    cat >"${resolver}" <<'DIG'
+#!/bin/sh
+for rr in "$@"; do :; done
+echo ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 42"
+echo "test.example. 60 IN CNAME target.example."
+case "${rr}" in
+A)
+    echo "target.example. 60 IN A 192.0.2.1"
+    echo "target.example. 60 IN A 192.0.2.1"
+    echo "target.example. 60 IN A 192.0.2.2"
+    ;;
+AAAA)
+    echo "target.example. 60 IN AAAA 2001:db8::1"
+    echo "target.example. 60 IN AAAA ::1"
+    ;;
+*) exit 1 ;;
+esac
+DIG
+    chmod +x "${resolver}"
+
+    runAddressCheck() (
+        TEMPORARY_FILES=""
+        check_endpoint() {
+            echo "${HOST} via ${RESOLVE}"
+            case "${RESOLVE}" in
+            192.0.2.1) exit 1 ;;
+            2001:db8::1) exit 2 ;;
+            *) exit 0 ;;
+            esac
+        }
+        main --all-addresses -H test.example --dig-bin "${resolver}" "$@"
+    )
+
+    output=$(runAddressCheck)
+    assertEquals "critical before a successful endpoint" 2 "$?"
+    assertContains "two unique addresses per family" "${output}" "2/4 addresses OK"
+    assertContains "host preserved" "${output}" "[2001:db8::1] test.example via 2001:db8::1"
+    assertContains "last address checked" "${output}" "[::1] test.example via ::1"
+    output=$(runAddressCheck -4)
+    assertEquals "IPv4 warning" 1 "$?"
+    assertNotContains "IPv4 only" "${output}" "2001:db8"
+    output=$(runAddressCheck -6)
+    assertEquals "IPv6 critical" 2 "$?"
+    assertNotContains "IPv6 only" "${output}" "192.0.2."
+    output=$(runAddressCheck --prometheus)
+    assertContains "metrics identify addresses" "${output}" 'cert_valid{address="2001:db8::1"} 2'
+    output=$(runAddressCheck --quiet)
+    assertEquals "quiet status" 2 "$?"
+    assertEquals "quiet output" "" "${output}"
+    output=$(runAddressCheck --resolve 192.0.2.1)
+    assertEquals "incompatible resolver" 3 "$?"
+    printf '#!/bin/sh\nexit 0\n' >"${resolver}"
+    output=$(runAddressCheck)
+    assertEquals "empty DNS response" 3 "$?"
+    cat >"${resolver}" <<'DIG'
+#!/bin/sh
+for rr in "$@"; do :; done
+case "${rr}" in
+A) echo "test.example. 60 IN A 192.0.2.2" ;;
+AAAA) echo ";; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 42" ;;
+*) exit 1 ;;
+esac
+DIG
+    output=$(runAddressCheck)
+    assertEquals "failed family lookup prevents OK" 3 "$?"
+    assertContains "healthy family still checked" "${output}" "[192.0.2.2]"
+    output=$(runAddressCheck -4)
+    assertEquals "successful address" 0 "$?"
+}
+
 testIPv6Nmap() {
     create_temporary_test_file
     FAKE_NMAP=${TEMPFILE}

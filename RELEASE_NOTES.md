@@ -4,3 +4,4 @@
  * OCSP checks now skip stale cached issuers and try alternative CA Issuers URLs. If none matches, the check reports CRITICAL unless `--ignore-ocsp-errors` is set (#496).
  * Use `--format '%SHORTNAME% %STATUS% %MESSAGE%'` to include the diagnostic on failure. Templates without `%MESSAGE%` still apply only to successful checks (#463).
  * Use `--crl-cache DIR` to share CRLs between checks. Create a writable directory restricted to the monitoring user. Checks refresh entries after 300 minutes or at `nextUpdate`, whichever comes first. Set `--crl-cache-max-age` in minutes to change the interval (#567).
+ * Use `--all-addresses` to check each distinct A and AAAA answer with `dig`. The plugin reports the overall status and a result per address. Use `-4` or `-6` to check one family. All addresses share the timeout (#577).

@@ -1,3 +1,5 @@
+--all-addresses;Check every DNS address using dig
+--all-addresses;Use -4 or -6 to limit the address family
 --all-local;(without SSL-Labs)
 --all-local;Enable all the possible optional checks
 --all-local;at the maximum level

@@ -26,6 +26,16 @@ Ignore authority warnings (expiration only) to skip requirements for client cert
 .BR "    --all"
 Enable all the possible optional checks at the maximum level
 .TP
+.BR "    --all-addresses"
+Check every DNS address using dig. Use -4 or -6 to limit the address family.
+Each distinct A or AAAA answer is checked in sequence using the original
+hostname for certificate matching and SNI. All checks share the timeout.
+The summary reports the number of successful checks, followed by one
+result per address. CRITICAL takes precedence over UNKNOWN, then WARN and OK.
+A failed DNS query or an empty combined result yields UNKNOWN unless a
+checked endpoint is CRITICAL.
+Cannot be combined with --file, --resolve, --resolve-over-http or --do-not-resolve.
+.TP
 .BR "    --all-local"
 Enable all the possible optional checks at the maximum level (without SSL-Labs)
 .TP

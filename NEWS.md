@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Added `--all-addresses` to check every IPv4 and IPv6 address returned by DNS (#577).
   * Added `--crl-cache` and `--crl-cache-max-age` to reuse CRLs across checks (#567).
   * Include `%MESSAGE%` in `--format` to customize warning, critical and unknown output (#463).
   * OCSP checks now try each CA Issuers URI until they find the certificate that signed the chain element (#496).

@@ -30,6 +30,8 @@ Options:
                                    certs
       --all                        Enable all the possible optional checks
                                    at the maximum level
+      --all-addresses              Check every DNS address using dig
+                                   Use -4 or -6 to limit the address family
       --all-local                  Enable all the possible optional checks
                                    at the maximum level (without SSL-Labs)
       --allow-empty-san            Allow certificates without Subject
