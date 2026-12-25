@@ -1071,6 +1071,12 @@ testExpiredCAWithVerificationErrors() {
     assertEquals "authentication disabled" "" "$(runVerificationCheck 1 1)"
 }
 
+testMQTTSPackets() {
+    # CONNECT (12 bytes remaining, clean session, empty client ID), DISCONNECT.
+    packets=$(write_mqtt_packets | od -An -v -tx1 | tr -d '[:space:]')
+    assertEquals "MQTT 3.1.1 wire bytes" "100c00044d515454040200000000e000" "${packets}"
+}
+
 # shellcheck disable=SC2034,SC2329,SC2317
 testTDSWithoutMemoryBIO() {
     if [ -z "${PYTHON3}" ] || ! "${PYTHON3}" -c 'import ssl; ssl.MemoryBIO; ssl.PROTOCOL_TLS_SERVER' 2>/dev/null; then

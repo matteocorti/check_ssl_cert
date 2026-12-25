@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Fixed MQTT broker protocol errors during `--protocol mqtts` checks (#498).
   * Fixed TDS certificate checks on Python installations without `ssl.MemoryBIO` (#510).
   * Fixed a false `OK` result when an expired CA certificate masked an incomplete certificate chain (#511).
 * 2026-12-25 Version 2.106.0

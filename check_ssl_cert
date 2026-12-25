@@ -2819,6 +2819,13 @@ is_ip() {
 }
 
 ################################################################################
+# MQTT 3.1.1 CONNECT with Clean Session and a broker-assigned client ID,
+# followed by DISCONNECT. Use octal escapes for POSIX printf (including dash).
+write_mqtt_packets() {
+    printf '\020\014\000\004MQTT\004\002\000\000\000\000\340\000'
+}
+
+################################################################################
 # Tries to fetch the certificate
 
 fetch_certificate() {
@@ -2923,15 +2930,10 @@ fetch_certificate() {
             ;;
         mqtts)
 
-            # https://stackoverflow.com/questions/58936653/problem-using-mosquitto-broker-with-netcat
-
-            # we create a temporary file with the message content (because of quoting and special characters
-            create_temporary_file
-            MQTT_MESSAGE=${TEMPFILE}
-            printf '\x10\x0d\x00\x04MQTT\x04\x00\x00\x00\x00\x01a' >"${MQTT_MESSAGE}"
+            write_mqtt_packets >"${S_CLIENT_INPUT}"
 
             # shellcheck disable=SC2086,SC2248
-            exec_s_client_with_timeout "${MQTT_MESSAGE}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${IGNOREEOF} ${RENEGOTIATION}
+            exec_s_client_with_timeout "${S_CLIENT_INPUT}" "${CERT}" "${ERROR}" "${OPENSSL}" s_client ${SECURITY_LEVEL} ${INETPROTO} ${CLIENT} ${CLIENTPASS} -showcerts -connect "${HOST_ADDR}:${PORT}" ${SERVERNAME} ${SCLIENT_PROXY} ${SCLIENT_PROXY_ARGUMENT:+"${SCLIENT_PROXY_ARGUMENT}"} -verify 6 ${ROOT_CA} ${SSL_VERSION} ${SSL_VERSION_DISABLED} ${SSL_AU} ${STATUS} ${IGNOREEOF} ${RENEGOTIATION}
             RET=$?
             ;;
         postgres | postgresql)

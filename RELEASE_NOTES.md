@@ -1,2 +1,3 @@
  * Checks that previously returned `OK` may now report `CRITICAL` when OpenSSL detects both an expired certificate and a missing issuer. The expiry no longer masks other verification errors (#511).
  * TDS checks now use a local socket pair when Python lacks `ssl.MemoryBIO`. Use `--python-bin` to select a compatible Python 3 interpreter (#510).
+ * MQTTS checks now send a valid MQTT 3.1.1 CONNECT packet on POSIX shells and close the session with DISCONNECT (#498).
