@@ -23,7 +23,7 @@ The script ```utils/check_deps.sh``` checks for mandatory and optional dependenc
 * ```tar``` and ```bzip2``` to build release packages
 * ```ip``` or ```ifconfig``` to be able to use the ```-4``` and ```-6``` options
 * [nectcat](https://nc110.sourceforge.io) for ```--ignore-connection-state```
-* Python 3.0 for the TDS (Tabular Data Stream) protocol check
+* Python 3.4 or later with SSL support and either `ssl.MemoryBIO` or `socket.socketpair` for TDS (Tabular Data Stream). Use `--python-bin` to select the interpreter.
 * Java for KeyStore checks
 
 ## Development

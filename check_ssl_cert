@@ -5303,9 +5303,11 @@ main() {
         check_required_prog "${PYTHON_BIN}"
         PYTHON_BIN="${PROG}"
 
-        # check Python major version
-        if "${PYTHON_BIN}" --version 2>&1 | "${GREP_BIN}" -q '^Python 2'; then
-            unknown "Python 2 is not supported"
+        if ! "${PYTHON_BIN}" -c 'import socket, ssl, sys
+sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") and
+         ((hasattr(ssl, "MemoryBIO") and hasattr(ssl.SSLContext, "wrap_bio")) or
+          hasattr(socket, "socketpair")) else 1)' 2>/dev/null; then
+            unknown "TDS requires Python 3.4+ with SSL and either ssl.MemoryBIO or socket.socketpair (use --python-bin)"
         fi
 
     fi
@@ -7823,19 +7825,36 @@ port = int(sys.argv[2])
 
 
 # Setup SSL
-if hasattr(ssl, 'PROTOCOL_TLS'):
-   sslProto = ssl.PROTOCOL_TLS_CLIENT
+if hasattr(ssl, 'PROTOCOL_TLS_CLIENT'):
+    sslProto = ssl.PROTOCOL_TLS_CLIENT
 else:
     sslProto = ssl.PROTOCOL_SSLv23
 
 sslctx = ssl.SSLContext(sslProto)
 sslctx.check_hostname = False
 sslctx.verify_mode = ssl.CERT_NONE
-tls_in_buf = ssl.MemoryBIO()
-tls_out_buf = ssl.MemoryBIO()
+if hasattr(ssl, 'MemoryBIO') and hasattr(sslctx, 'wrap_bio'):
+    tls_in_buf = ssl.MemoryBIO()
+    tls_out_buf = ssl.MemoryBIO()
+    tlssock = sslctx.wrap_bio(tls_in_buf, tls_out_buf)
+    read_tls = tls_out_buf.read
+    write_tls = tls_in_buf.write
+else:
+    # Python 3.4 lacks MemoryBIO. Drive a nonblocking TLS socket locally
+    # and use the other end to exchange TLS records inside TDS packets.
+    import select
+    local, relay = socket.socketpair()
+    local.setblocking(False)
+    tlssock = sslctx.wrap_socket(local, do_handshake_on_connect=False)
+    relay.settimeout(1)
 
-# Create the SSLObj connected to the tls_in_buf and tls_out_buf
-tlssock = sslctx.wrap_bio(tls_in_buf, tls_out_buf)
+    def read_tls():
+        # A partial incoming record may require more input before a reply.
+        if select.select([relay], [], [], 0)[0]:
+            return relay.recv(65535)
+        return b""
+
+    write_tls = relay.sendall
 
 # create an INET, STREAMing socket
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -7865,8 +7884,9 @@ for i in range(0,5):
     except ssl.SSLWantReadError as err:
         pass
 
-    tls_data = tls_out_buf.read()
-    s.sendall(prep_header(tls_data))
+    tls_data = read_tls()
+    if tls_data:
+        s.sendall(prep_header(tls_data))
     # TDS Packets can be split over two frames, each with their own headers.
     # We have to concat these for TLS to handle nego properly
     header, data = recv_tdspacket(s)
@@ -7874,7 +7894,7 @@ for i in range(0,5):
         header, ext_data = recv_tdspacket(s)
         data += ext_data
 
-    tls_in_buf.write(data)
+    write_tls(data)
 ____PYTHON
 
     exec_with_timeout "" "${FILE}" "" "${PYTHON_BIN}" "${PYTHON_SCRIPT}" "${HOST}" "${PORT}"

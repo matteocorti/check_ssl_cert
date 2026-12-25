@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Fixed TDS certificate checks on Python installations without `ssl.MemoryBIO` (#510).
   * Fixed a false `OK` result when an expired CA certificate masked an incomplete certificate chain (#511).
 * 2026-12-25 Version 2.106.0
   * Fixed `--dane` splitting TLSA records into multiple OpenSSL arguments (#590).

@@ -1071,6 +1071,30 @@ testExpiredCAWithVerificationErrors() {
     assertEquals "authentication disabled" "" "$(runVerificationCheck 1 1)"
 }
 
+# shellcheck disable=SC2034,SC2329,SC2317
+testTDSWithoutMemoryBIO() {
+    if [ -z "${PYTHON3}" ] || ! "${PYTHON3}" -c 'import ssl; ssl.MemoryBIO; ssl.PROTOCOL_TLS_SERVER' 2>/dev/null; then
+        echo "Python TLS server support unavailable, skipping TDS fallback test"
+        return
+    fi
+
+    createSelfSignedCertificate 30 >/dev/null
+    (
+        DEBUG=0
+        PYTHON_BIN=${PYTHON3}
+        TEMPORARY_FILES=
+        trap remove_temporary_test_files EXIT
+        create_temporary_file() {
+            create_temporary_test_file
+        }
+        exec_with_timeout() {
+            "$4" ./tds_fallback.py "$5" "${CERTIFICATE}" "${KEY}" >"$2"
+        }
+        get_tds_certificate localhost 1433 && cmp -s "${CERTIFICATE}" "${FILE}"
+    )
+    assertEquals "TDS fallback must retrieve the server certificate" 0 "$?"
+}
+
 testSkipElementDate() {
     CERT_SHORT=$(createSelfSignedCertificate 30)
     # Distinct subjects prevent unrelated self-signed certificates from being

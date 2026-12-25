@@ -1,5 +1,9 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (main, get_tds_certificate): Check the selected
+        Python interpreter and use a socket pair for TDS handshakes when
+        ssl.MemoryBIO is unavailable (#510).
+        * test/unit_tests.sh: Test the TDS fallback without ssl.MemoryBIO.
         * check_ssl_cert (check_verification_errors): Handle verification
         errors independently so an expired CA certificate cannot mask
         a missing issuer or another verification failure (#511).
