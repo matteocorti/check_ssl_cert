@@ -204,7 +204,13 @@ checkP256CA() {
 
 }
 
+cleanupTestSuite() {
+    stopDaneServer
+    cleanup "$1"
+}
+
 oneTimeSetUp() {
+    DANE_SERVER_PID=""
     # constants
 
     NAGIOS_OK=0
@@ -222,7 +228,7 @@ oneTimeSetUp() {
     # Cleanup before program termination
     # Using named signals to be POSIX compliant
     # shellcheck disable=SC2086
-    trap_with_arg cleanup ${SIGNALS}
+    trap_with_arg cleanupTestSuite ${SIGNALS}
 
     # we trigger a test by Qualy's SSL so that when the last test is run the result will be cached
     echo 'Starting SSL Lab test (to cache the result)'
@@ -280,6 +286,7 @@ seconds2String() {
 }
 
 oneTimeTearDown() {
+    stopDaneServer
     # Cleanup before program termination
     # Using named signals to be POSIX compliant
     # shellcheck disable=SC2086
@@ -670,6 +677,14 @@ testRSASignatureAlgorithms() {
 
 }
 
+stopDaneServer() {
+    if [ -n "${DANE_SERVER_PID}" ]; then
+        kill "${DANE_SERVER_PID}" 2>/dev/null || :
+        wait "${DANE_SERVER_PID}" 2>/dev/null || :
+        DANE_SERVER_PID=""
+    fi
+}
+
 testDANE() {
 
     # the TLSA records must be passed to OpenSSL as single arguments
@@ -691,21 +706,38 @@ testDANE() {
     HASH=$(${OPENSSL} x509 -in "${CERT}" -noout -pubkey | ${OPENSSL} pkey -pubin -outform DER | ${OPENSSL} dgst -sha256 | sed 's/.* //')
     WRONG_HASH=$(printf '%064d' 0)
 
-    ${OPENSSL} s_server -accept 127.0.0.1:18443 -cert "${CERT}" -key "${KEY}" -www >/dev/null 2>&1 &
-    S_SERVER_PID=$!
-    sleep 1
+    create_temporary_test_file
+    DANE_LOG=${TEMPFILE}
+    # Ask the OS to assign a port. OpenSSL reports it once the socket is listening.
+    "${OPENSSL}" s_server -accept 127.0.0.1:0 -cert "${CERT}" -key "${KEY}" -www >"${DANE_LOG}" 2>&1 &
+    DANE_SERVER_PID=$!
+    DANE_PORT=""
+    ATTEMPTS=0
+    while [ "${ATTEMPTS}" -lt 50 ] && kill -0 "${DANE_SERVER_PID}" 2>/dev/null; do
+        DANE_PORT=$(sed -n 's/^ACCEPT 127\.0\.0\.1:\([1-9][0-9]*\)$/\1/p' "${DANE_LOG}")
+        if [ -n "${DANE_PORT}" ]; then
+            break
+        fi
+        ATTEMPTS=$((ATTEMPTS + 1))
+        sleep 0.1
+    done
+    if [ -z "${DANE_PORT}" ]; then
+        stopDaneServer
+        fail "DANE server did not start: $(cat "${DANE_LOG}")"
+        return 1
+    fi
 
     # two records (e.g., during a key rollover): one matches
     printf '#!/bin/sh\necho "3 1 1 %s"\necho "3 1 1 %s"\n' "${WRONG_HASH}" "${HASH}" >"${FAKE_DIG}"
     chmod +x "${FAKE_DIG}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${DANE_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with --dane" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${DANE_PORT}" -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with --dane 311" "${NAGIOS_OK}" "${EXIT_CODE}"
 
@@ -713,11 +745,11 @@ testDANE() {
     printf '#!/bin/sh\necho "3 1 1 %s"\n' "${WRONG_HASH}" >"${FAKE_DIG}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost -p 18443 -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${DANE_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with a wrong TLSA record" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
-    kill "${S_SERVER_PID}" 2>/dev/null
+    stopDaneServer
 
 }
 
