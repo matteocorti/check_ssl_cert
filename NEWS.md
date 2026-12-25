@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Added `--crl-cache` and `--crl-cache-max-age` to reuse CRLs across checks (#567).
   * Include `%MESSAGE%` in `--format` to customize warning, critical and unknown output (#463).
   * OCSP checks now try each CA Issuers URI until they find the certificate that signed the chain element (#496).
   * Fixed MQTT broker protocol errors during `--protocol mqtts` checks (#498).

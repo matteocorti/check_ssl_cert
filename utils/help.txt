@@ -15,6 +15,10 @@
 --check-ssl-labs-warn grade;SSL Labs grade on which to warn
 --clientpass phrase;Set passphrase for client certificate.
 --configuration file;Read options from the specified file
+--crl-cache dir;Cache CRLs in an existing writable
+--crl-cache dir;directory, at most until nextUpdate
+--crl-cache-max-age minutes;Refresh cached CRLs after this many
+--crl-cache-max-age minutes;minutes (default 300, 0 always fetches)
 --curl-bin path;Path of the curl binary to be used
 --custom-http-header string;Custom HTTP header sent when getting the
 --custom-http-header string;cert example: 'X-Check-Ssl-Cert: Foobar=1'
@@ -57,9 +61,11 @@
 --force-dconv-date;computations
 --force-perl-date;Force the usage of Perl for date
 --force-perl-date;computations
---format FORMAT;%CA_ISSUER_MATCHED%'
---format FORMAT;Format output template on success, for
---format FORMAT;example: '%SHORTNAME% OK %CN% from
+--format FORMAT;Format successful checks. Include
+--format FORMAT;%MESSAGE% to also format failures:
+--format FORMAT;'%SHORTNAME% %STATUS% %MESSAGE%'
+--format FORMAT;%MESSAGE% is empty on success.
+--format FORMAT;Unavailable fields expand to empty text.
 --grep-bin path;Path of the grep binary to be used
 --http-headers-path path;The path to be used to fetch HTTP headers
 --http-use-get;HTTP related checks

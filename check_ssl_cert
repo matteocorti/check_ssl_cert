@@ -320,6 +320,10 @@ usage() {
     echo "      --clientpass phrase          Set passphrase for client certificate."
     echo "      --configuration file         Read options from the specified file"
     echo "                                   Can be specified more than once"
+    echo "      --crl-cache dir              Cache CRLs in an existing writable"
+    echo "                                   directory, at most until nextUpdate"
+    echo "      --crl-cache-max-age minutes  Refresh cached CRLs after this many"
+    echo "                                   minutes (default 300, 0 always fetches)"
     echo "      --curl-bin path              Path of the curl binary to be used"
     echo "      --custom-http-header string  Custom HTTP header sent when getting the"
     echo "                                   cert example: 'X-Check-Ssl-Cert: Foobar=1'"
@@ -2160,6 +2164,40 @@ EOF
 }
 
 ################################################################################
+# Check nextUpdate independently of certificate expiration thresholds.
+crl_is_current() (
+    next_update=$("${OPENSSL}" crl -in "$1" -noout -nextupdate 2>/dev/null) || return 1
+    case "${next_update}" in
+    nextUpdate=*GMT) hours_until "${next_update#nextUpdate=}" ;;
+    *) return 1 ;;
+    esac
+    [ "${DATE_SECONDS}" -gt "$(date +%s)" ]
+)
+
+# Key the cache by the full distribution point, including any query string.
+crl_cache_hit() {
+    crl_hash=$(printf '%s' "${CRL_URI}" | "${OPENSSL}" dgst -sha256 -r) || unknown "Cannot compute CRL cache key"
+    CRL_CACHE_FILE="${CRL_CACHE}/${crl_hash%% *}.crl"
+    [ -f "${CRL_CACHE_FILE}" ] && [ -r "${CRL_CACHE_FILE}" ] || return 1
+
+    # GNU and BSD stat use different options for the modification time.
+    crl_mtime=$(stat -c %Y "${CRL_CACHE_FILE}" 2>/dev/null || stat -f %m "${CRL_CACHE_FILE}" 2>/dev/null) || return 1
+    crl_age=$(($(date +%s) - crl_mtime))
+    [ "${crl_age}" -ge 0 ] && [ "$((crl_age / 60))" -lt "${CRL_CACHE_MAX_AGE}" ] || return 1
+    crl_is_current "${CRL_CACHE_FILE}"
+}
+
+# Publish only complete CRLs. Concurrent checks may read the previous file.
+cache_crl() {
+    crl_is_current "$1" || unknown "Invalid or expired CRL from ${CRL_URI}"
+    crl_stage=$("${MKTEMP}" "${CRL_CACHE}/.crl.XXXXXX") || unknown "Cannot create temporary CRL in ${CRL_CACHE}"
+    if ! cp "$1" "${crl_stage}" || ! mv -f "${crl_stage}" "${CRL_CACHE_FILE}"; then
+        rm -f "${crl_stage}"
+        unknown "Cannot update CRL cache ${CRL_CACHE_FILE}"
+    fi
+}
+
+################################################################################
 # Checks cert revocation via CRL
 # Params
 #   $1 cert
@@ -2193,35 +2231,48 @@ check_crl() {
 
         debuglog "Certificate revocation list available (${CRL_URI})."
 
-        debuglog "CRL: fetching CRL ${CRL_URI} to ${CRL_TMP}"
-
-        TIMEOUT_REASON="fetching CRL"
-        if [ -n "${HTTP_USER_AGENT}" ]; then
-            # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${CRL_URI}"
+        if [ -n "${CRL_CACHE}" ] && crl_cache_hit; then
+            debuglog "Using cached CRL ${CRL_CACHE_FILE}"
+            CRL_PEM=${CRL_CACHE_FILE}
         else
-            # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${CRL_URI}"
-        fi
-        unset TIMEOUT_REASON
+            debuglog "CRL: fetching CRL ${CRL_URI} to ${CRL_TMP}"
 
-        if "${FILE_BIN}" -L -b "${CRL_TMP}" | "${GREP_BIN}" -E -q '(data|Certificate)'; then
+            TIMEOUT_REASON="fetching CRL"
+            if [ -n "${HTTP_USER_AGENT}" ]; then
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${CRL_URI}"
+            else
+                # shellcheck disable=SC2086,SC2248
+                exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${CRL_URI}"
+            fi
+            crl_status=$?
+            unset TIMEOUT_REASON
+            if [ "${crl_status}" -ne 0 ]; then
+                if [ -n "${CRL_CACHE}" ]; then
+                    unknown "Cannot refresh CRL from ${CRL_URI}"
+                fi
+                return
+            fi
 
-            # convert DER to PEM
-            debuglog "Converting ${CRL_TMP} (DER) to ${CRL_TMP_PEM} (PEM)"
-            "${OPENSSL}" crl -inform DER -in "${CRL_TMP}" -outform PEM -out "${CRL_TMP_PEM}"
-
-        else
-
-            # file already in PEM format
-            CRL_TMP_PEM="${CRL_TMP}"
-
+            CRL_PEM=${CRL_TMP}
+            if ! "${GREP_BIN}" -q -- '-----BEGIN X509 CRL-----' "${CRL_TMP}"; then
+                CRL_PEM=${CRL_TMP_PEM}
+                if ! "${OPENSSL}" crl -inform DER -in "${CRL_TMP}" -out "${CRL_PEM}" 2>/dev/null; then
+                    if [ -n "${CRL_CACHE}" ]; then
+                        unknown "Invalid CRL from ${CRL_URI}"
+                    fi
+                    return
+                fi
+            fi
+            if [ -n "${CRL_CACHE}" ]; then
+                cache_crl "${CRL_PEM}"
+            fi
         fi
 
         SERIAL="$(extract_cert_attribute 'serial' "${CERT_ELEMENT}")"
         debuglog "Checking if the element serial number (${SERIAL}) is contained in the CRL"
 
-        if openssl crl -in "${CRL_TMP_PEM}" -text 2>/dev/null | grep -q "Serial Number: ${SERIAL}$"; then
+        if "${OPENSSL}" crl -in "${CRL_PEM}" -noout -text 2>/dev/null | "${GREP_BIN}" -q "Serial Number: ${SERIAL}$"; then
 
             prepend_critical_message "certificate element ${el_number} is revoked (CRL)"
 
@@ -3447,6 +3498,19 @@ parse_command_line_options() {
             shift
             ;;
 
+        --crl-cache)
+            check_option_argument '--crl-cache' "$2"
+            check_option "${CRL_CACHE}" '--crl-cache'
+            CRL_CACHE="$2"
+            shift 2
+            ;;
+        --crl-cache-max-age)
+            check_option_argument '--crl-cache-max-age' "$2"
+            check_option "${CRL_CACHE_MAX_AGE}" '--crl-cache-max-age'
+            check_integer "$2" "--crl-cache-max-age requires a non-negative integer in minutes"
+            CRL_CACHE_MAX_AGE="$2"
+            shift 2
+            ;;
         --crl)
             CRL=1
             shift
@@ -4549,6 +4613,8 @@ main() {
     CRITICAL_DAYS=15
     CRITICAL_SECONDS=$(days_to_seconds "${CRITICAL_DAYS}")
     CRL=1
+    CRL_CACHE=""
+    CRL_CACHE_MAX_AGE=""
     CURL_BIN=""
     CURL_PROXY=""
     HTTP_USER_AGENT="check_ssl_cert/${VERSION}"
@@ -5604,6 +5670,18 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         debuglog "mktemp not available"
     else
         debuglog "mktemp available: ${MKTEMP}"
+    fi
+
+    if [ -n "${CRL_CACHE}" ]; then
+        if [ ! -d "${CRL_CACHE}" ] || [ ! -w "${CRL_CACHE}" ] || [ ! -x "${CRL_CACHE}" ]; then
+            unknown "CRL cache ${CRL_CACHE} must be an existing writable directory"
+        fi
+        if [ -z "${MKTEMP}" ]; then
+            unknown "--crl-cache requires mktemp"
+        fi
+        CRL_CACHE_MAX_AGE=${CRL_CACHE_MAX_AGE:-300}
+    elif [ -n "${CRL_CACHE_MAX_AGE}" ]; then
+        unknown "--crl-cache-max-age requires --crl-cache"
     fi
 
     # date

@@ -63,7 +63,19 @@ Set passphrase for client certificate.
 Read options from the specified file
 .TP
 .BR "   --crl"
-Check revocation via CRL (requires --rootcert-file)
+Check revocation via CRL (enabled by default)
+.TP
+.BR "   --crl-cache" " dir"
+Cache CRLs in an existing writable directory, at most until nextUpdate.
+Entries are keyed by distribution point URL.
+Only the monitoring user should have write access.
+Each check refreshes missing, unreadable or expired entries on demand.
+A failed refresh returns UNKNOWN. Without this option CRLs are not cached.
+.TP
+.BR "   --crl-cache-max-age" " minutes"
+Refresh cached CRLs after this many minutes (default 300, 0 always fetches).
+The CRL nextUpdate time takes precedence if earlier.
+Requires --crl-cache.
 .TP
 .BR "   --curl-bin" " path"
 Path of the curl binary to be used

@@ -675,6 +675,84 @@ testCertificateWithEmptySANFail() {
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
+testCRLCache() {
+    if ! "${OPENSSL}" x509 -help 2>&1 | grep -q -- '-ext '; then
+        echo "OpenSSL cannot extract CRL distribution points, skipping CRL cache test"
+        return
+    fi
+    createSelfSignedCertificate 90 >/dev/null
+    create_temporary_test_file
+    CRL_DATABASE=${TEMPFILE}
+    create_temporary_test_file
+    CRL_CONFIG=${TEMPFILE}
+    create_temporary_test_file
+    CRL_SOURCE=${TEMPFILE}
+    create_temporary_test_file
+    CRL_FETCHES=${TEMPFILE}
+    create_temporary_test_file
+    FAKE_CURL=${TEMPFILE}
+    CACHE_DIR=$(mktemp -d "${TMPDIR}/XXXXXX") || return 1
+
+    echo 'crlDistributionPoints = URI:http://ca.example.org/list.crl' >>"${CONFIGURATION}"
+    "${OPENSSL}" req -new -x509 -key "${KEY}" -set_serial 42 -out "${CERTIFICATE}" -days 90 -config "${CONFIGURATION}" -extensions v3_req
+    cat >"${CRL_CONFIG}" <<EOF_CA
+[ ca ]
+default_ca = test
+[ test ]
+database = ${CRL_DATABASE}
+certificate = ${CERTIFICATE}
+private_key = ${KEY}
+default_md = sha256
+default_crl_days = 7
+EOF_CA
+    cat >"${FAKE_CURL}" <<EOF_CURL
+#!/bin/sh
+if [ "\$1" = --manual ]; then
+    echo --proxy
+    exit 0
+fi
+echo fetch >>"${CRL_FETCHES}"
+cat "${CRL_SOURCE}"
+EOF_CURL
+    chmod +x "${FAKE_CURL}"
+    "${OPENSSL}" ca -gencrl -config "${CRL_CONFIG}" -out "${CRL_SOURCE}" 2>/dev/null
+    assertEquals "generate CRL" 0 "$?"
+
+    set -- -f "${CERTIFICATE}" --openssl "${OPENSSL}" --selfsigned --allow-empty-san --ignore-ocsp --ignore-sct --curl-bin "${FAKE_CURL}" --crl-cache "${CACHE_DIR}"
+    "${SCRIPT}" "$@"
+    assertEquals "populate cache" "${NAGIOS_OK}" "$?"
+    "${SCRIPT}" "$@"
+    assertEquals "reuse cache" "${NAGIOS_OK}" "$?"
+    assertEquals "one download" 1 "$(grep -c fetch "${CRL_FETCHES}")"
+
+    printf 'R\t351231235959Z\t240101000000Z\t2A\tunknown\t/CN=localhost\n' >"${CRL_DATABASE}"
+    "${OPENSSL}" ca -gencrl -config "${CRL_CONFIG}" 2>/dev/null | "${OPENSSL}" crl -outform DER -out "${CRL_SOURCE}"
+    touch -t 200001010000 "${CACHE_DIR}"/*.crl
+    "${SCRIPT}" "$@"
+    assertEquals "expired cache refreshed from DER" "${NAGIOS_CRITICAL}" "$?"
+    "${SCRIPT}" "$@"
+    assertEquals "cached revocation" "${NAGIOS_CRITICAL}" "$?"
+    assertEquals "two downloads" 2 "$(grep -c fetch "${CRL_FETCHES}")"
+
+    if "${OPENSSL}" ca -help 2>&1 | grep -q -- '-crl_nextupdate'; then
+        for entry in "${CACHE_DIR}"/*.crl; do
+            "${OPENSSL}" ca -gencrl -config "${CRL_CONFIG}" -crl_lastupdate 200101000000Z -crl_nextupdate 200102000000Z -out "${entry}" 2>/dev/null
+            assertEquals "generate expired CRL" 0 "$?"
+        done
+        "${SCRIPT}" "$@"
+        assertEquals "refresh past nextUpdate" "${NAGIOS_CRITICAL}" "$?"
+        assertEquals "expired CRL downloaded again" 3 "$(grep -c fetch "${CRL_FETCHES}")"
+    fi
+
+    echo 'invalid' >"${CRL_SOURCE}"
+    "${SCRIPT}" "$@" --crl-cache-max-age 0
+    assertEquals "reject malformed refresh" "${NAGIOS_UNKNOWN}" "$?"
+    "${SCRIPT}" "$@"
+    assertEquals "failed refresh preserves valid entry" "${NAGIOS_CRITICAL}" "$?"
+    rm -f "${CACHE_DIR}"/*.crl
+    rmdir "${CACHE_DIR}"
+}
+
 testCRLCommandInjection() {
 
     # a CRL URI with shell metacharacters must never be executed

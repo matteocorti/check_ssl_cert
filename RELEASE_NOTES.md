@@ -3,3 +3,4 @@
  * MQTTS checks now send a valid MQTT 3.1.1 CONNECT packet on POSIX shells and close the session with DISCONNECT (#498).
  * OCSP checks now skip stale cached issuers and try alternative CA Issuers URLs. If none matches, the check reports CRITICAL unless `--ignore-ocsp-errors` is set (#496).
  * Use `--format '%SHORTNAME% %STATUS% %MESSAGE%'` to include the diagnostic on failure. Templates without `%MESSAGE%` still apply only to successful checks (#463).
+ * Use `--crl-cache DIR` to share CRLs between checks. Create a writable directory restricted to the monitoring user. Checks refresh entries after 300 minutes or at `nextUpdate`, whichever comes first. Set `--crl-cache-max-age` in minutes to change the interval (#567).

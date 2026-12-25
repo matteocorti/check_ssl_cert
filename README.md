@@ -50,6 +50,10 @@ Options:
       --check-ssl-labs-warn grade  SSL Labs grade on which to warn
       --clientpass phrase          Set passphrase for client certificate.
       --configuration file         Read options from the specified file
+      --crl-cache dir              Cache CRLs in an existing writable
+                                   directory, at most until nextUpdate
+      --crl-cache-max-age minutes  Refresh cached CRLs after this many
+                                   minutes (default 300, 0 always fetches)
       --curl-bin path              Path of the curl binary to be used
       --custom-http-header string  Custom HTTP header sent when getting the
                                    cert example: 'X-Check-Ssl-Cert: Foobar=1'
