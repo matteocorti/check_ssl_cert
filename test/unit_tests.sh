@@ -940,6 +940,41 @@ testFloatingPointThresholdsWrongUsage() {
 
 }
 
+testFailureFormat() {
+    template='[%STATUS%] %MESSAGE%'
+    output=$("${SCRIPT}" --format "${template}" --invalid-option)
+    assertEquals "unknown exit code" "${NAGIOS_UNKNOWN}" "$?"
+    assertEquals "early error" "[UNKNOWN] invalid option: --invalid-option" "${output}"
+
+    output=$("${SCRIPT}" --format '%SHORTNAME% OK' --invalid-option)
+    assertEquals "success template must not mask errors" "SSL_CERT UNKNOWN: invalid option: --invalid-option" "${output}"
+
+    output=$("${SCRIPT}" --format "${template}" --quiet --invalid-option)
+    assertEquals "quiet output" "" "${output}"
+
+    CERT=$(createSelfSignedCertificate 30)
+    set -- --format "${template}" -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg
+    output=$("${SCRIPT}" "$@" --warning 50 --critical 40)
+    assertEquals "critical exit code" "${NAGIOS_CRITICAL}" "$?"
+    assertContains "critical message" "${output}" "[CRITICAL] x509 certificate element 1"
+    assertContains "performance data" "${output}" "|days_chain_elem1="
+
+    output=$("${SCRIPT}" "$@" --warning 50 --critical 10 --no-perf)
+    assertEquals "warning exit code" "${NAGIOS_WARNING}" "$?"
+    assertContains "warning message" "${output}" "[WARN] x509 certificate element 1"
+    assertNotContains "performance data disabled" "${output}" "|days_chain_elem1="
+
+    output=$("${SCRIPT}" "$@" --warning 10 --critical 5 --no-perf)
+    assertEquals "success exit code" "${NAGIOS_OK}" "$?"
+    assertEquals "no diagnostic on success" "[OK] " "${output}"
+}
+
+testLiteralFormatMessage() {
+    diagnostic='A & B | %HOST% \\path
+second line'
+    assertEquals "preserve diagnostic text" "${diagnostic} / ${diagnostic}" "$(format_template '%MESSAGE% / %MESSAGE%' "${diagnostic}")"
+}
+
 testCertExpiringInLessThanOneDay() {
 
     CERT=$(createSelfSignedCertificate 1)

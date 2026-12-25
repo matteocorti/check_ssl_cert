@@ -153,7 +153,15 @@ Force the usage of dconv for date computations
 Force the usage of Perl for date computations
 .TP
 .BR "   --format" " FORMAT"
-Format output template on success, for example: '%SHORTNAME% OK %CN% from %CA_ISSUER_MATCHED%'
+Format successful checks. Include
+.br
+%MESSAGE% to also format failures:
+.br
+Example: '%SHORTNAME% %STATUS% %MESSAGE%'
+.br
+%MESSAGE% is empty on success.
+.br
+Unavailable fields expand to empty text.
 .br
 List of possible variables:
 .br
@@ -167,15 +175,19 @@ List of possible variables:
 .br
 - %DAYS_VALID%
 .br
-- %DYSPLAY_CN%
+- %DISPLAY_CN%
 .br
 - %HOST%
+.br
+- %MESSAGE%
 .br
 - %OCSP_EXPIRES_IN_HOURS%
 .br
 - %OPENSSL_COMMAND%
 .br
 - %PORT%
+.br
+- %PROTOCOL%
 .br
 - %SELFSIGNEDCERT%
 .br
@@ -184,6 +196,8 @@ List of possible variables:
 - %SIGALGO%
 .br
 - %SSL_LABS_HOST_GRADE%
+.br
+- %STATUS%
 .br
 See --default-format for the default
 .TP

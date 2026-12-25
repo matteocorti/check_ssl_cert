@@ -1,5 +1,10 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (format_template, print_failure, critical, warning,
+        unknown): Apply --format to failures when the template includes
+        %MESSAGE%. Expand placeholders once and preserve literal text (#463).
+        * README.md, check_ssl_cert.1: Document failure formatting.
+        * test/unit_tests.sh: Cover all statuses and literal diagnostics.
         * check_ssl_cert (issuer_matches, fetch_issuer_cert, check_ocsp):
         Verify cached and downloaded OCSP issuers against the chain element
         and try each CA Issuers URI until one matches (#496).

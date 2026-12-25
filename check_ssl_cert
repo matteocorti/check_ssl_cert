@@ -77,7 +77,7 @@ SCALE=""
 ################################################################################
 # Functions
 
-# substituted the variables defined by the --format command line option
+# Expand --format using the available fields and optional diagnostic ($2).
 format_template() {
 
     string=$1
@@ -96,42 +96,37 @@ format_template() {
     debuglog "output parameters: SSL_LABS_HOST_GRADE   = ${SSL_LABS_HOST_GRADE}"
     debuglog "output parameters: PROTOCOL              = ${PROTOCOL}"
 
-    STATUS_TMP="$(var_for_sed STATUS "${STATUS}")"
-    CA_ISSUER_MATCHED_TMP="$(var_for_sed CA_ISSUER_MATCHED "${CA_ISSUER_MATCHED}")"
-    CHECKEDNAMES_TMP="$(var_for_sed CHECKEDNAMES "${CHECKEDNAMES}")"
-    CN_TMP="$(var_for_sed CN "${CN}")"
-    DATE_TMP="$(var_for_sed DATE "${DATE}")"
-    DAYS_VALID_TMP="$(var_for_sed DAYS_VALID "${DAYS_VALID}")"
-    DISPLAY_CN_TMP="$(var_for_sed DISPLAY_CN "${DISPLAY_CN}")"
-    HOST_TMP="$(var_for_sed HOST "${HOST}")"
-    OCSP_EXPIRES_IN_HOURS_TMP="$(var_for_sed OCSP_EXPIRES_IN_HOURS "${OCSP_EXPIRES_IN_HOURS}")"
-    OPENSSL_COMMAND_TMP="$(var_for_sed OPENSSL_COMMAND "${OPENSSL_COMMAND}")"
-    PORT_TMP="$(var_for_sed PORT "${PORT}")"
-    PROTOCOL_TMP="$(var_for_sed PROTOCOL "${PROTOCOL}")"
-    SELFSIGNEDCERT_TMP="$(var_for_sed SELFSIGNEDCERT "${SELFSIGNEDCERT}")"
-    SHORTNAME_TMP="$(var_for_sed SHORTNAME "${SHORTNAME}")"
-    SIGALGO_TMP="$(var_for_sed SIGALGO "${PUB_KEY_ALGORITHM}")"
-    SSL_LABS_HOST_GRADE_TMP="$(var_for_sed SSL_LABS_HOST_GRADE "${SSL_LABS_HOST_GRADE}")"
-
-    echo "${string}" |
-        sed \
-            -e "${STATUS_TMP}" \
-            -e "${CA_ISSUER_MATCHED_TMP}" \
-            -e "${CHECKEDNAMES_TMP}" \
-            -e "${CN_TMP}" \
-            -e "${DATE_TMP}" \
-            -e "${DAYS_VALID_TMP}" \
-            -e "${DISPLAY_CN_TMP}" \
-            -e "${HOST_TMP}" \
-            -e "${OCSP_EXPIRES_IN_HOURS_TMP}" \
-            -e "${OPENSSL_COMMAND_TMP}" \
-            -e "${PORT_TMP}" \
-            -e "${PROTOCOL_TMP}" \
-            -e "${SELFSIGNEDCERT_TMP}" \
-            -e "${SHORTNAME_TMP}" \
-            -e "${SIGALGO_TMP}" \
-            -e "${SSL_LABS_HOST_GRADE_TMP}"
-
+    # Expand only template tokens. Values may contain newlines, sed
+    # metacharacters or literal placeholders from a remote error message.
+    while [ "${string#*%}" != "${string}" ]; do
+        printf '%s' "${string%%\%*}"
+        string=${string#*%}
+        case "${string}" in
+        STATUS%*) printf '%s' "${STATUS}" ;;
+        CA_ISSUER_MATCHED%*) printf '%s' "${CA_ISSUER_MATCHED}" ;;
+        CHECKEDNAMES%*) printf '%s' "${CHECKEDNAMES}" ;;
+        CN%*) printf '%s' "${CN}" ;;
+        DATE%*) printf '%s' "${DATE}" ;;
+        DAYS_VALID%*) printf '%s' "${DAYS_VALID}" ;;
+        DISPLAY_CN%*) printf '%s' "${DISPLAY_CN}" ;;
+        HOST%*) printf '%s' "${HOST}" ;;
+        OCSP_EXPIRES_IN_HOURS%*) printf '%s' "${OCSP_EXPIRES_IN_HOURS}" ;;
+        OPENSSL_COMMAND%*) printf '%s' "${OPENSSL_COMMAND}" ;;
+        PORT%*) printf '%s' "${PORT}" ;;
+        PROTOCOL%*) printf '%s' "${PROTOCOL}" ;;
+        SELFSIGNEDCERT%*) printf '%s' "${SELFSIGNEDCERT}" ;;
+        SHORTNAME%*) printf '%s' "${SHORTNAME}" ;;
+        SIGALGO%*) printf '%s' "${PUB_KEY_ALGORITHM}" ;;
+        SSL_LABS_HOST_GRADE%*) printf '%s' "${SSL_LABS_HOST_GRADE}" ;;
+        MESSAGE%*) printf '%s' "${2-}" ;;
+        *)
+            printf '%%'
+            continue
+            ;;
+        esac
+        string=${string#*%}
+    done
+    printf '%s\n' "${string}"
 }
 
 check_option() {
@@ -377,24 +372,29 @@ usage() {
     echo "                                   computations"
     echo "      --force-perl-date            Force the usage of Perl for date"
     echo "                                   computations"
-    echo "      --format FORMAT              Format output template on success, for"
-    echo "                                   example: '%SHORTNAME% OK %CN% from"
-    echo "                                   %CA_ISSUER_MATCHED%'"
-    echo "                                   list of possible variables:"
+    echo "      --format FORMAT              Format successful checks. Include"
+    echo "                                   %MESSAGE% to also format failures:"
+    echo "                                   '%SHORTNAME% %STATUS% %MESSAGE%'"
+    echo "                                   %MESSAGE% is empty on success."
+    echo "                                   Unavailable fields expand to empty text."
+    echo "                                   List of possible variables:"
     echo "                                   - %CA_ISSUER_MATCHED%"
     echo "                                   - %CHECKEDNAMES%"
     echo "                                   - %CN%"
     echo "                                   - %DATE%"
     echo "                                   - %DAYS_VALID%"
-    echo "                                   - %DYSPLAY_CN%"
+    echo "                                   - %DISPLAY_CN%"
     echo "                                   - %HOST%"
+    echo "                                   - %MESSAGE%"
     echo "                                   - %OCSP_EXPIRES_IN_HOURS%"
     echo "                                   - %OPENSSL_COMMAND%"
     echo "                                   - %PORT%"
+    echo "                                   - %PROTOCOL%"
     echo "                                   - %SELFSIGNEDCERT%"
     echo "                                   - %SHORTNAME%"
     echo "                                   - %SIGALGO%"
     echo "                                   - %SSL_LABS_HOST_GRADE%"
+    echo "                                   - %STATUS%"
     echo "                                   See --default-format for the default"
     # Delimiter at 78 chars ############################################################
     echo "      --grep-bin path              Path of the grep binary to be used"
@@ -1279,6 +1279,23 @@ prometheus_output() {
 }
 
 ################################################################################
+# Existing success templates must never hide a diagnostic.
+print_failure() {
+    STATUS=$1
+    case "$2" in
+    "${SHORTNAME} CRITICAL"*": "* | "${SHORTNAME} WARN"*": "* | SSL_CERT_CRITICAL*": "*)
+        failure_message=${2#*: }
+        ;;
+    *) failure_message=$2 ;;
+    esac
+    summary=$(format_template "${FORMAT}" "${failure_message}")
+    printf '%s%s\n' "${summary}" "${PERFORMANCE_DATA}"
+    if [ "${NUMBER_OF_ERRORS}" -ge 2 ] && [ "${VERBOSE}" -gt 0 ]; then
+        printf 'Error(s):%b\n' "${ALL_MSG}"
+    fi
+}
+
+################################################################################
 # Exits with a critical message
 # Params
 #   $1 error message
@@ -1301,7 +1318,9 @@ critical() {
 
         if [ -z "${PROMETHEUS}" ]; then
 
-            if [ "${NUMBER_OF_ERRORS}" -ge 2 ] && [ "${VERBOSE}" -gt 0 ]; then
+            if [ "${FORMAT#*%MESSAGE%}" != "${FORMAT}" ]; then
+                print_failure CRITICAL "$1"
+            elif [ "${NUMBER_OF_ERRORS}" -ge 2 ] && [ "${VERBOSE}" -gt 0 ]; then
                 printf '%s%s\nError(s):%b\n' "$1" "${PERFORMANCE_DATA}" "${ALL_MSG}"
             else
                 printf '%s%s \n' "$1" "${PERFORMANCE_DATA}"
@@ -1400,7 +1419,9 @@ warning() {
 
         if [ -z "${PROMETHEUS}" ]; then
 
-            if [ "${NUMBER_OF_ERRORS}" -ge 2 ] && [ "${VERBOSE}" -gt 0 ]; then
+            if [ "${FORMAT#*%MESSAGE%}" != "${FORMAT}" ]; then
+                print_failure WARN "$1"
+            elif [ "${NUMBER_OF_ERRORS}" -ge 2 ] && [ "${VERBOSE}" -gt 0 ]; then
                 printf '%s%s\nError(s):%b\n' "$1" "${PERFORMANCE_DATA}" "${ALL_MSG}"
             else
                 printf '%s %s\n' "$1" "${PERFORMANCE_DATA}"
@@ -1440,7 +1461,12 @@ unknown() {
             fi
         fi
         remove_temporary_files
-        printf '%s UNKNOWN%s: %s\n' "${SHORTNAME}" "${tmp}" "$1"
+        if [ "${FORMAT#*%MESSAGE%}" != "${FORMAT}" ] && [ -z "${PROMETHEUS}" ]; then
+            STATUS=UNKNOWN
+            format_template "${FORMAT}" "$1"
+        else
+            printf '%s UNKNOWN%s: %s\n' "${SHORTNAME}" "${tmp}" "$1"
+        fi
     fi
     exit "${STATUS_UNKNOWN}"
 }
@@ -3329,16 +3355,6 @@ add_performance_data() {
     else
         PERFORMANCE_DATA="${PERFORMANCE_DATA} $1"
     fi
-}
-
-################################################################################
-# Prepares sed-style command for variable replacement
-# Params
-#   $1 variable name (e.g. SHORTNAME)
-#   $2 variable value (e.g. SSL_CERT)
-var_for_sed() {
-    VALUE_TMP="$(echo "$2" | sed -e 's#|#\\\\|#g')"
-    echo "s|%$1%|${VALUE_TMP}|g"
 }
 
 ################################################################################
@@ -7696,7 +7712,7 @@ ${WARNING}"
 
         if [ -z "${PROMETHEUS}" ]; then
 
-            echo "${FORMAT}${EXTRA_OUTPUT}"
+            printf '%s\n' "${FORMAT}${EXTRA_OUTPUT}"
 
         else
 

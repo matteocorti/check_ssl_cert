@@ -99,24 +99,29 @@ Options:
                                    computations
       --force-perl-date            Force the usage of Perl for date
                                    computations
-      --format FORMAT              Format output template on success, for
-                                   example: '%SHORTNAME% OK %CN% from
-                                   %CA_ISSUER_MATCHED%'
-                                   list of possible variables:
+      --format FORMAT              Format successful checks. Include
+                                   %MESSAGE% to also format failures:
+                                   '%SHORTNAME% %STATUS% %MESSAGE%'
+                                   %MESSAGE% is empty on success.
+                                   Unavailable fields expand to empty text.
+                                   List of possible variables:
                                    - %CA_ISSUER_MATCHED%
                                    - %CHECKEDNAMES%
                                    - %CN%
                                    - %DATE%
                                    - %DAYS_VALID%
-                                   - %DYSPLAY_CN%
+                                   - %DISPLAY_CN%
                                    - %HOST%
+                                   - %MESSAGE%
                                    - %OCSP_EXPIRES_IN_HOURS%
                                    - %OPENSSL_COMMAND%
                                    - %PORT%
+                                   - %PROTOCOL%
                                    - %SELFSIGNEDCERT%
                                    - %SHORTNAME%
                                    - %SIGALGO%
                                    - %SSL_LABS_HOST_GRADE%
+                                   - %STATUS%
                                    See --default-format for the default
       --grep-bin path              Path of the grep binary to be used
    -h,--help,-?                    This help message
