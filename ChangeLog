@@ -1,5 +1,11 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (parse_command_line_options, fetch_certificate):
+        Apply --security-level to certificate files and bundles and report
+        the OpenSSL key or signature strength diagnostic (#501).
+        * test/unit_tests.sh (testSecurityLevelFiles): Test RSA key sizes.
+        * README.md, check_ssl_cert.1, check_ssl_cert_icinga2.conf,
+        utils/help.txt: Document level 2 and file verification.
         * check_ssl_cert (check_all_addresses, check_endpoint): Add
         --all-addresses to check distinct DNS answers and report individual
         results with an aggregate status (#577).

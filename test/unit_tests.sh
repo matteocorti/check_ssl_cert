@@ -1203,6 +1203,30 @@ testOther256BitCurveCA() {
     checkP256CA "${NAGIOS_OK}" ''
 }
 
+testSecurityLevelFiles() {
+    if ! "${OPENSSL}" verify -help 2>&1 | grep -q -- '-auth_level'; then
+        echo "Skipping security level tests without openssl verify -auth_level"
+        return
+    fi
+
+    createTestChain rsa rsa rsa
+    set -- --openssl "${OPENSSL}" --security-level 2 --ignore-ocsp --ignore-crl --ignore-sct --rootcert-file "${ROOT}"
+    "${SCRIPT}" "$@" -f "${CHAIN}"
+    assertEquals "2048-bit RSA chain at level 2" "${NAGIOS_OK}" "$?"
+
+    "${OPENSSL}" req -new -newkey rsa:1024 -nodes -keyout "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}" 2>/dev/null
+    "${OPENSSL}" x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 4 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
+    cat "${LEAF}" "${INTERMEDIATE}" >"${CHAIN}"
+    output=$("${SCRIPT}" "$@" -f "${CHAIN}")
+    assertEquals "weak leaf in a bundle" "${NAGIOS_CRITICAL}" "$?"
+    assertContains "weak leaf diagnostic" "${output}" "EE certificate key too weak"
+
+    "${OPENSSL}" x509 -req -in "${CSR}" -CA "${ROOT}" -CAkey "${ROOT_KEY}" -set_serial 5 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
+    output=$("${SCRIPT}" "$@" -f "${LEAF}")
+    assertEquals "weak standalone leaf" "${NAGIOS_CRITICAL}" "$?"
+    assertContains "standalone diagnostic" "${output}" "EE certificate key too weak"
+}
+
 testP256SelfSigned() {
     # a single certificate marked as CA is not an intermediate or root CA
     createTestChain prime256v1 rsa rsa

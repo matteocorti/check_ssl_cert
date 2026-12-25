@@ -561,7 +561,9 @@ usage() {
     echo "      --rsa                        Signature algorithm selection: force RSA"
     echo "                                   certificate"
     # Delimiter at 78 chars ############################################################
-    echo "      --security-level number      Set the security level to specified value"
+    echo "      --security-level number      Apply the OpenSSL security level to TLS"
+    echo "                                   and certificate files. Level 2 rejects"
+    echo "                                   RSA keys shorter than 2048 bits."
     echo "                                   See SSL_CTX_set_security_level(3) for a"
     echo "                                   description of what each level means"
     echo "   -s,--selfsigned                 Allow self-signed certificates"
@@ -3110,6 +3112,11 @@ fetch_certificate() {
 
         if ! "${GREP_BIN}" -q -F 'CRL' "${CERT}"; then
 
+            # File checks use verify, which does not receive s_client's cipher settings.
+            if [ -n "${VERIFY_LEVEL}" ] && ! "${OPENSSL}" verify -help 2>&1 | "${GREP_BIN}" -q -- '-auth_level'; then
+                unknown "--security-level for certificate files requires openssl verify -auth_level"
+            fi
+
             NUM_CERTIFICATES=$("${GREP_BIN}" -F -c -- "-BEGIN CERTIFICATE-" "${CERT}")
 
             if [ "${NUM_CERTIFICATES}" -gt 1 ]; then
@@ -3124,10 +3131,10 @@ fetch_certificate() {
                 INTERMEDIATE_CERTIFICATES=${TEMPFILE}
                 sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' "${CERT}" |
                     awk -v n="2" '/-BEGIN CERTIFICATE-/{l++} (l>=n) {print}' >"${INTERMEDIATE_CERTIFICATES}"
-                VERIFY_COMMAND="${OPENSSL} verify ${ROOT_CA} -untrusted ${INTERMEDIATE_CERTIFICATES} ${USER_CERTIFICATE}"
+                VERIFY_COMMAND="${OPENSSL} verify ${VERIFY_LEVEL} ${ROOT_CA} -untrusted ${INTERMEDIATE_CERTIFICATES} ${USER_CERTIFICATE}"
             else
                 debuglog "Certificate does not contain any intermediates, checking the chain will probably fail."
-                VERIFY_COMMAND="${OPENSSL} verify ${ROOT_CA} ${CERT}"
+                VERIFY_COMMAND="${OPENSSL} verify ${VERIFY_LEVEL} ${ROOT_CA} ${CERT}"
             fi
 
             # verify the local certificate
@@ -3191,8 +3198,14 @@ fetch_certificate() {
             echo "${MESSAGE_TMP}" | sed 's/^/[DBG]   /'
         fi
 
+        # openssl verify prints the certificate subject before the actual error.
+        # X509 verification errors 66-68 cover weak leaf keys, CA keys and CA digests.
+        strength_error=$(sed -n 's/^error 6[678] at [0-9]* depth lookup: *//p' "${ERROR}" | head -n 1)
+        if [ -n "${strength_error}" ]; then
+            prepend_critical_message "Cannot verify certificate: ${strength_error}"
+
         # s_client could verify the server certificate because the server requires a client certificate
-        if ascii_grep '^Client Certificate Types' "${CERT}"; then
+        elif ascii_grep '^Client Certificate Types' "${CERT}"; then
 
             verboselog "Warning: the server requires a client certificate"
 
@@ -4100,9 +4113,10 @@ parse_command_line_options() {
             check_option_argument '--security-level' "$2"
             check_option "${SECURITY_LEVEL}" '--security-level'
             if ! echo "$2" | "${GREP_BIN}" -q '^[0-5]$'; then
-                unknown 'Invalid secuirity level'
+                unknown 'Invalid security level'
             fi
             SECURITY_LEVEL="-cipher DEFAULT@SECLEVEL=$2"
+            VERIFY_LEVEL="-auth_level $2"
             shift 2
             ;;
 
@@ -4760,6 +4774,7 @@ main() {
     SCT="1" # enabled by default
     SKIP_ELEMENT=""
     SNI=""
+    VERIFY_LEVEL=""
     VERBOSE="0"
     WARNING_DAYS=20
     WARNING_SECONDS=$(days_to_seconds "${WARNING_DAYS}")

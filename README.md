@@ -273,7 +273,9 @@ Options:
                                    certificate validation
       --rsa                        Signature algorithm selection: force RSA
                                    certificate
-      --security-level number      Set the security level to specified value
+      --security-level number      Apply the OpenSSL security level to TLS
+                                   and certificate files. Level 2 rejects
+                                   RSA keys shorter than 2048 bits.
                                    See SSL_CTX_set_security_level(3) for a
                                    description of what each level means
    -s,--selfsigned                 Allow self-signed certificates

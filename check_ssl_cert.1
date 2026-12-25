@@ -483,7 +483,9 @@ overrides option -r,--rootcert
 Signature algorithm selection: force RSA certificate
 .TP
 .BR "   --security-level" " number"
-Set the security level to specified value. See SSL_CTX_set_security_level(3) for a description of what each level means
+Apply the OpenSSL security level to TLS and certificate files. Level 2 rejects RSA keys shorter than 2048 bits. See SSL_CTX_set_security_level(3) for a description of what each level means.
+Certificate files require OpenSSL verify support for -auth_level.
+Use --check-ciphers to grade the cipher suites offered by a server.
 .TP
 .BR "-s,--selfsigned"
 Allow self-signed certificates
