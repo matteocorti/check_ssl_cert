@@ -38,6 +38,11 @@ if [ ! -r "${SCRIPT}" ]; then
     echo "Error: the script to test (${SCRIPT}) is not a readable file"
 fi
 
+# Some of the tested hosts (e.g., github.com) still deliver a CA certificate with a
+# P-256 key: the warning is covered by the unit tests
+# (the trailing space is needed since some tests append options directly)
+TEST_DEBUG="${TEST_DEBUG} --ignore-p256-ca "
+
 ##############################################################################
 # Utilities
 
