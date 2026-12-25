@@ -537,6 +537,64 @@ testDERCertSymbolicLink() {
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
+# shellcheck disable=SC2034,SC2329,SC2317
+testMultipleOCSPIssuers() {
+    createTestChain rsa rsa rsa
+    create_temporary_test_file
+    OLD_CA=${TEMPFILE}
+    # A renewed CA can have the same subject name but a different signing key.
+    "${OPENSSL}" req -new -x509 -key "${ROOT_KEY}" -subj '/CN=test-intermediate' -days 90 -out "${OLD_CA}"
+    create_temporary_test_file
+    ISSUER_CERT_TMP=${TEMPFILE}
+    create_temporary_test_file
+    ISSUER_CERT_TMP2=${TEMPFILE}
+
+    cat >>"${EXTENSIONS}" <<'EOF'
+authorityInfoAccess = caIssuers;URI:http://ca.example.org/old,caIssuers;URI:http://ca.example.org/bad,caIssuers;URI:http://ca.example.org/valid,caIssuers;URI:http://ca.example.org/unused
+EOF
+    "${OPENSSL}" x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 4 \
+        -days 90 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
+
+    runIssuerCheck() (
+        DEBUG=0
+        VERBOSE=0
+        OPENSSL_COMMAND=x509
+        scenario=$1
+        OCSP_IGNORE_ERRORS=$2
+        CERT_ELEMENT=${LEAF}
+        ISSUER_HASH=$(extract_cert_attribute issuer_hash "${LEAF}")
+        ISSUER_CERT_CACHE=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+        cached="${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
+        trap 'rm -f "${cached}"; rmdir "${ISSUER_CERT_CACHE}"' EXIT
+        cp "${OLD_CA}" "${cached}"
+        exec_with_timeout() {
+            for url in "$@"; do :; done
+            case "${url}" in
+            */old) cat "${OLD_CA}" >"$2" ;;
+            */bad) echo 'invalid certificate' >"$2" ;;
+            */valid)
+                [ "${scenario}" = valid ] || return 1
+                "${OPENSSL}" x509 -in "${INTERMEDIATE}" -outform DER -out "$2"
+                ;;
+            */unused)
+                [ "${scenario}" = invalid ] || exit 1
+                return 1
+                ;;
+            *) exit 1 ;;
+            esac
+        }
+        prepend_critical_message() { echo "critical"; }
+        fetch_issuer_cert
+        if [ "${scenario}" = valid ]; then
+            cmp -s "${ISSUER_CERT}" "${INTERMEDIATE}" && cmp -s "${cached}" "${INTERMEDIATE}" && echo matched
+        fi
+    )
+
+    assertEquals "use and cache the matching issuer" matched "$(runIssuerCheck valid)"
+    assertEquals "no matching issuer" critical "$(runIssuerCheck invalid)"
+    assertEquals "ignored OCSP error" "" "$(runIssuerCheck invalid 1)"
+}
+
 testIssuerP7B() {
     # the CA Issuers URI points to a PEM encoded PKCS #7 bundle (#574)
     if [ -n "${PYTHON3}" ]; then

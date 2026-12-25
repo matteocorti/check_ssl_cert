@@ -2006,39 +2006,44 @@ check_required_prog() {
 }
 
 ################################################################################
-# Fetches the issuer cert for a given certificate element
-# Params
-#   $1 certificate element
-# Stores the fetched  certificate in ISSUER_CERT
+# Check only the first certificate, which is what openssl ocsp -issuer uses.
+# Trust it only for this signature check, even if it is an intermediate CA.
+# This does not change the trust store used to verify the server chain.
+issuer_matches() {
+    [ "$("${OPENSSL}" x509 -in "$1" -noout -subject_hash 2>/dev/null)" = "${ISSUER_HASH}" ] || return 1
+    # shellcheck disable=SC2086,SC2248
+    "${OPENSSL}" x509 -in "$1" -addtrust anyExtendedKeyUsage -trustout 2>/dev/null |
+        "${OPENSSL}" verify ${ISSUER_TIME_OPTION} -trusted /dev/stdin "${CERT_ELEMENT}" >/dev/null 2>&1
+}
+
+################################################################################
+# Select the first matching OCSP issuer from the cache or CA Issuers URIs.
 fetch_issuer_cert() {
-
     ISSUER_CERT=
-    if [ -n "${ISSUER_CERT_CACHE}" ]; then
+    ISSUER_TIME_OPTION=
+    if "${OPENSSL}" verify -help 2>&1 | "${GREP_BIN}" -q -- '-no_check_time'; then
+        ISSUER_TIME_OPTION=-no_check_time
+    fi
 
-        if [ -r "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt" ]; then
-
-            debuglog "Found cached Issuer Certificate: ${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-
+    if [ -n "${ISSUER_CERT_CACHE}" ] && [ -r "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt" ]; then
+        if issuer_matches "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"; then
             ISSUER_CERT="${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-
-        else
-
-            debuglog "Not found cached Issuer Certificate: ${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-
+            debuglog "Using cached issuer certificate: ${ISSUER_CERT}"
+            return
         fi
-
+        debuglog "Cached issuer does not match certificate element ${el_number}"
     fi
 
     ELEMENT_ISSUER_URIS="$(extract_cert_attribute 'issuer_uri' "${CERT_ELEMENT}")"
 
     if [ -z "${ELEMENT_ISSUER_URIS}" ]; then
-        verboselog "Warning cannot find the CA Issuers in the certificate chain element ${el_number}: disabling revokation checks on chain element ${el_number}"
+        verboselog "No CA Issuers URI for certificate element ${el_number}: skipping OCSP check"
         return
     fi
 
     debuglog "Chain element issuer URIs: ${ELEMENT_ISSUER_URIS}"
 
-    for ELEMENT_ISSUER_URI in ${ELEMENT_ISSUER_URIS}; do
+    while IFS= read -r ELEMENT_ISSUER_URI; do
 
         debuglog "checking issuer URIs: ${ELEMENT_ISSUER_URI}"
 
@@ -2052,115 +2057,80 @@ fetch_issuer_cert() {
             continue
         fi
 
-        if [ -z "${ISSUER_CERT}" ]; then
+        debuglog "Fetching issuer certificate ${ELEMENT_ISSUER_URI} to ${ISSUER_CERT_TMP}"
 
-            debuglog "Fetching issuer certificate ${ELEMENT_ISSUER_URI} to ${ISSUER_CERT_TMP}"
+        TIMEOUT_REASON="Fetching issuer ${ELEMENT_ISSUER_URI}"
+        if [ -n "${HTTP_USER_AGENT}" ]; then
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
+        else
+            # shellcheck disable=SC2086,SC2248
+            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${ELEMENT_ISSUER_URI}"
+        fi
+        issuer_status=$?
+        unset TIMEOUT_REASON
+        if [ "${issuer_status}" -ne 0 ] || [ ! -s "${ISSUER_CERT_TMP}" ]; then
+            debuglog "Unable to download issuer from ${ELEMENT_ISSUER_URI}"
+            continue
+        fi
 
-            TIMEOUT_REASON="Fetching issuer ${ELEMENT_ISSUER_URI}"
-            if [ -n "${HTTP_USER_AGENT}" ]; then
-                # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
+        # Normalize DER certificates and PEM or DER PKCS #7 responses.
+        if ! "${GREP_BIN}" -q -- '-----BEGIN CERTIFICATE-----' "${ISSUER_CERT_TMP}"; then
+            cp "${ISSUER_CERT_TMP}" "${ISSUER_CERT_TMP2}" || continue
+            if "${GREP_BIN}" -q -- '-----BEGIN PKCS7-----' "${ISSUER_CERT_TMP2}"; then
+                PKCS7_INFORM=PEM
+            elif "${OPENSSL}" x509 -inform DER -in "${ISSUER_CERT_TMP2}" -out "${ISSUER_CERT_TMP}" 2>/dev/null; then
+                PKCS7_INFORM=
             else
-                # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${ELEMENT_ISSUER_URI}"
+                PKCS7_INFORM=DER
             fi
-            unset TIMEOUT_REASON
-
-            TYPE_TMP="$(${FILE_BIN} -L -b "${ISSUER_CERT_TMP}" | sed 's/.*://')"
-            debuglog "Issuer certificate type (1): ${TYPE_TMP}"
-
-            if echo "${ELEMENT_ISSUER_URI}" | "${GREP_BIN}" -E -q 'p7[bc]'; then
-                debuglog "Converting issuer certificate from PKCS #7 to PEM"
-
-                open_for_writing "${ISSUER_CERT_TMP2}"
-                cp "${ISSUER_CERT_TMP}" "${ISSUER_CERT_TMP2}"
-
-                # the bundle can be PEM or DER encoded
-                if "${GREP_BIN}" -q -- '-----BEGIN' "${ISSUER_CERT_TMP2}"; then
-                    PKCS7_INFORM=PEM
-                else
-                    PKCS7_INFORM=DER
-                fi
-
-                ${OPENSSL} pkcs7 -print_certs -inform "${PKCS7_INFORM}" -outform PEM -in "${ISSUER_CERT_TMP2}" -out "${ISSUER_CERT_TMP}"
-
+            if [ -n "${PKCS7_INFORM}" ]; then
+                "${OPENSSL}" pkcs7 -print_certs -inform "${PKCS7_INFORM}" -in "${ISSUER_CERT_TMP2}" -out "${ISSUER_CERT_TMP}" 2>/dev/null || continue
             fi
+        fi
 
-            TYPE_TMP="$(${FILE_BIN} -L -b "${ISSUER_CERT_TMP}" | sed 's/.*://')"
-            debuglog "Issuer certificate type (2): ${TYPE_TMP}"
+        if ! issuer_matches "${ISSUER_CERT_TMP}"; then
+            debuglog "Issuer from ${ELEMENT_ISSUER_URI} does not match certificate element ${el_number}"
+            continue
+        fi
 
-            # check for errors
-            if "${FILE_BIN}" -L -b "${ISSUER_CERT_TMP}" | "${GREP_BIN}" -E -q HTML; then
-                debuglog "HTML page returned instead of a certificate"
-                critical "Unable to fetch a valid certificate issuer certificate (HTML page returned)."
-            fi
+        if [ -n "${DEBUG_CERT}" ]; then
 
-            # check the result
-            if ! "${FILE_BIN}" -L -b "${ISSUER_CERT_TMP}" | "${GREP_BIN}" -E -q '(ASCII|PEM)'; then
+            # remove trailing /
+            FILE_NAME=${ELEMENT_ISSUER_URI%/}
 
-                if "${FILE_BIN}" -L -b "${ISSUER_CERT_TMP}" | "${GREP_BIN}" -E -q '(data|Certificate)'; then
+            # remove everything up to the last slash
+            FILE_NAME="${FILE_NAME##*/}"
 
-                    debuglog "Converting issuer certificate from DER to PEM"
+            debuglog "Storing a copy of the retrieved issuer certificate to ${FILE_NAME} for debugging purposes"
 
-                    open_for_writing "${ISSUER_CERT_TMP2}"
-                    cp "${ISSUER_CERT_TMP}" "${ISSUER_CERT_TMP2}"
-
-                    ${OPENSSL} x509 -in /dev/stdin -inform DER -outform PEM -in "${ISSUER_CERT_TMP2}" -out "${ISSUER_CERT_TMP}"
-
-                elif "${FILE_BIN}" -L -b "${ISSUER_CERT_TMP}" | "${GREP_BIN}" -E -q 'empty'; then
-
-                    # empty certs are allowed
-                    debuglog "Empty issuer certificate detected: skipping"
-                    return
-
-                else
-
-                    TYPE_TMP="$(${FILE_BIN} -L -b "${ISSUER_CERT_TMP}")"
-                    debuglog "Complete issuer certificate type ${TYPE_TMP}"
-
-                    critical "Unable to fetch a valid certificate issuer certificate."
-
-                fi
-
-            fi
-
-            TYPE_TMP="$(${FILE_BIN} -L -b "${ISSUER_CERT_TMP}" | sed 's/.*://')"
-            debuglog "Issuer certificate type (3): ${TYPE_TMP}"
-
-            if [ -n "${DEBUG_CERT}" ]; then
-
-                # remove trailing /
-                FILE_NAME=${ELEMENT_ISSUER_URI%/}
-
-                # remove everything up to the last slash
-                FILE_NAME="${FILE_NAME##*/}"
-
-                debuglog "Storing a copy of the retrieved issuer certificate to ${FILE_NAME} for debugging purposes"
-
-                open_for_writing "${FILE_NAME}"
-                cp "${ISSUER_CERT_TMP}" "${FILE_NAME}"
-
-            fi
-
-            if [ -n "${ISSUER_CERT_CACHE}" ]; then
-
-                if [ ! -w "${ISSUER_CERT_CACHE}" ]; then
-                    unknown "Issuer certificates cache ${ISSUER_CERT_CACHE} is not writable!"
-                fi
-
-                debuglog "Storing Issuer Certificate to cache: ${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-
-                open_for_writing "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-                cp "${ISSUER_CERT_TMP}" "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-
-            fi
-
-            ISSUER_CERT=${ISSUER_CERT_TMP}
+            open_for_writing "${FILE_NAME}"
+            cp "${ISSUER_CERT_TMP}" "${FILE_NAME}"
 
         fi
 
-    done
+        if [ -n "${ISSUER_CERT_CACHE}" ]; then
 
+            if [ ! -w "${ISSUER_CERT_CACHE}" ]; then
+                unknown "Issuer certificates cache ${ISSUER_CERT_CACHE} is not writable!"
+            fi
+
+            debuglog "Storing Issuer Certificate to cache: ${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
+
+            open_for_writing "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
+            cp "${ISSUER_CERT_TMP}" "${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
+
+        fi
+
+        ISSUER_CERT=${ISSUER_CERT_TMP}
+        return
+    done <<EOF
+${ELEMENT_ISSUER_URIS}
+EOF
+
+    if [ -z "${OCSP_IGNORE_ERRORS}" ]; then
+        prepend_critical_message "OCSP error: no matching CA issuer for certificate element ${el_number}"
+    fi
 }
 
 ################################################################################
@@ -2275,14 +2245,18 @@ check_ocsp() {
             critical 'unable to find issuer certificate hash.'
         fi
 
-        fetch_issuer_cert "${CERT_ELEMENT}"
+        OCSP_URIS="$(extract_cert_attribute 'oscp_uri' "${CERT_ELEMENT}")"
+        if [ -z "${OCSP_URIS}" ]; then
+            debuglog "No OCSP responder for certificate element ${el_number}"
+            return
+        fi
+
+        fetch_issuer_cert
 
         if ! [ -r "${ISSUER_CERT}" ]; then
             verboselog "Unable to fetch the issuer certificate: skipping OCSP check"
             return
         fi
-
-        OCSP_URIS="$(extract_cert_attribute 'oscp_uri' "${CERT_ELEMENT}")"
 
         debuglog "OCSP: URIs = ${OCSP_URIS}"
 
