@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.105.0
+VERSION=2.106.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -1779,12 +1779,12 @@ extract_cert_attribute() {
     enddate)
         echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} "${OPENSSL_ENDDATE_OPTION}" | sed -e "s/^notAfter=//" -e "s/^nextUpdate=//"
         ;;
-    curve)
-        # the named curve of an elliptic curve public key (empty for other keys)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | sed -n 's/^ *ASN1 OID: *//p'
-        ;;
-    is_ca)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" -q '^ *CA:TRUE'
+    is_p256_ca)
+        # Inspect both the public key and basic constraints in one OpenSSL invocation.
+        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | awk '
+            /^ *ASN1 OID: *prime256v1 *$/ { p256 = 1 }
+            /^ *CA:TRUE/ { ca = 1 }
+            END { exit !(p256 && ca) }'
         ;;
     sct)
         echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
@@ -6538,13 +6538,11 @@ EOF
 
             # collect the CA certificates with a P-256 key: the first element is the
             # certificate to be checked and files can contain further non-CA certificates
-            if [ "${CERT_IN_CHAIN}" -gt 1 ] && [ -z "${FIRST_ELEMENT_ONLY}" ]; then
-                ELEMENT_CURVE="$(extract_cert_attribute 'curve' "${CERT_ELEMENT}")"
-                debuglog "ELEMENT_CURVE=${ELEMENT_CURVE}"
-                if [ "${ELEMENT_CURVE}" = 'prime256v1' ] && extract_cert_attribute 'is_ca' "${CERT_ELEMENT}"; then
-                    ELEMENT_CN="$(extract_cert_attribute 'cn' "${CERT_ELEMENT}")"
-                    P256_CAS="${P256_CAS:+${P256_CAS}, }element ${CERT_IN_CHAIN} (${ELEMENT_CN})"
-                fi
+            if [ "${CERT_IN_CHAIN}" -gt 1 ] && [ -z "${FIRST_ELEMENT_ONLY}" ] &&
+                { [ -z "${IGNORE_P256_CA}" ] || [ "${VERBOSE}" -gt 0 ]; } &&
+                extract_cert_attribute 'is_p256_ca' "${CERT_ELEMENT}"; then
+                ELEMENT_CN="$(extract_cert_attribute 'cn' "${CERT_ELEMENT}")"
+                P256_CAS="${P256_CAS:+${P256_CAS}, }element ${CERT_IN_CHAIN} (${ELEMENT_CN})"
             fi
 
             CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
@@ -7578,7 +7576,7 @@ ${WARNING}"
     # This is the last check since only the first warning is shown in the status line
     if [ -n "${P256_CAS}" ]; then
 
-        P256_CAS_MESSAGE="CA certificate with a P-256 key (browsers distrust publicly trusted ones from 2027-03-15): ${P256_CAS}"
+        P256_CAS_MESSAGE="CA certificate with a P-256 key (browsers may reject publicly trusted chains from 2027-03-15): ${P256_CAS}"
 
         if [ -n "${IGNORE_P256_CA}" ]; then
             verboselog "${OPENSSL_COMMAND} ${P256_CAS_MESSAGE}"

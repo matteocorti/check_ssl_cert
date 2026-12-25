@@ -194,7 +194,8 @@ checkP256CA() {
     assertEquals "wrong exit code" "${EXPECTED_EXIT_CODE}" "${EXIT_CODE}"
 
     if [ -n "${EXPECTED_TEXT}" ]; then
-        echo "${OUTPUT}" | grep -q -F "2027-03-15): ${EXPECTED_TEXT} "
+        # Verbose messages end immediately after the list. Status lines can include performance data.
+        echo "${OUTPUT}" | sed 's/ |.*$//;s/ *$//;s/^.*2027-03-15): //' | grep -q -F -x "${EXPECTED_TEXT}"
         assertEquals "'${EXPECTED_TEXT}' not in the output" 0 $?
     else
         echo "${OUTPUT}" | grep -q -F 'P-256'
@@ -792,6 +793,7 @@ testP256IntermediateAndRootCA() {
     checkP256CA "${NAGIOS_OK}" '' --element 1
     checkP256CA "${NAGIOS_OK}" '' --first-element-only
     checkP256CA "${NAGIOS_OK}" '' --ignore-p256-ca
+    checkP256CA "${NAGIOS_OK}" 'element 2 (test-intermediate), element 3 (test-root)' --ignore-p256-ca --verbose
 }
 
 testP256CADoesNotHideCritical() {

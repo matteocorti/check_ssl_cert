@@ -38,10 +38,8 @@ if [ ! -r "${SCRIPT}" ]; then
     echo "Error: the script to test (${SCRIPT}) is not a readable file"
 fi
 
-# Some of the tested hosts (e.g., github.com) still deliver a CA certificate with a
-# P-256 key: the warning is covered by the unit tests
-# (the trailing space is needed since some tests append options directly)
-TEST_DEBUG="${TEST_DEBUG} --ignore-p256-ca "
+# GitHub can serve a P-256 intermediate. Keep other hosts on the default checks.
+GITHUB_OPTIONS="${TEST_DEBUG} --ignore-p256-ca"
 
 ##############################################################################
 # Utilities
@@ -265,36 +263,36 @@ setUp() {
 
 testIntegerOK() {
     # shellcheck disable=SC2086,SC2154
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --precision 2 --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 2 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testIntegerNotOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --precision 2.2 --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 2.2 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --precision 2.a --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 2.a --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
 testFloatOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --critical 2.2 --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 2.2 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testFloatNotOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --critical 2.2a --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 2.2a --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --critical .2 --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical .2 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
@@ -302,7 +300,7 @@ testFloatNotOK() {
 testPrecision() {
     # if nothing is specified integers should be used
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --ignore-exp | grep -q -E 'in [0-9]*[.]'
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --ignore-exp | grep -q -E 'in [0-9]*[.]'
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NOT_OK}" "${EXIT_CODE}"
 }
@@ -310,7 +308,7 @@ testPrecision() {
 testPrecisionCW() {
     # if critical or warning is not an integer we should switch to floating point
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --critical 1.5 | grep -q -E 'in [0-9]*[.][0-9]{2}'
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 1.5 | grep -q -E 'in [0-9]*[.][0-9]{2}'
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${OK}" "${EXIT_CODE}"
 }
@@ -318,7 +316,7 @@ testPrecisionCW() {
 testPrecision4() {
     # we force a precision of 4
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --precision 4 --critical 1 | grep -q -E 'in [0-9]*[.][0-9]{4}'
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 4 --critical 1 | grep -q -E 'in [0-9]*[.][0-9]{4}'
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${OK}" "${EXIT_CODE}"
 }
@@ -326,19 +324,19 @@ testPrecision4() {
 testPrecision0() {
     # we force integers even if critical is a floating point
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --critical 1.5 --precision 0 | grep -q -E 'in [0-9]*[.]'
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 1.5 --precision 0 | grep -q -E 'in [0-9]*[.]'
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NOT_OK}" "${EXIT_CODE}"
 }
 
 testInfo() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --info --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --info --ignore-exp
 }
 
 testFQDN() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com. --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com. --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -365,7 +363,7 @@ testPrometheus() {
 
 testGitHub() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com --match github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com --match github.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -386,7 +384,7 @@ testFileAndAltNames() {
 
 testGITHUBCaseInsensitive() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com --match GITHUB.COM --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com --match GITHUB.COM --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -400,7 +398,7 @@ testIPFailAltName() {
 
 testIPCN() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host github.com --match 1.1.1.1 --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt --host github.com --match 1.1.1.1 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -425,7 +423,7 @@ testWildCardCaseInsensitive() {
 
 testRootIssuer() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com --issuer 'Sectigo Limited' --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com --issuer 'Sectigo Limited' --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -433,21 +431,21 @@ testRootIssuer() {
 testValidity() {
     # Tests bug #8
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com -w 1000 --critical 1 --ignore-ocsp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com -w 1000 --critical 1 --ignore-ocsp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_WARNING}" "${EXIT_CODE}"
 }
 
 testValidityWithPerl() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com -w 1000 --critical 1 --force-perl-date --ignore-ocsp-errors
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com -w 1000 --critical 1 --force-perl-date --ignore-ocsp-errors
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_WARNING}" "${EXIT_CODE}"
 }
 
 testAltNames() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --match www.github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --match www.github.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -462,14 +460,14 @@ testWildcardAltNames1() {
 
 testAltNamesCaseInsensitive() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --match WWW.GITHUB.COM --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --match WWW.GITHUB.COM --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testAltNamesCaseMixed() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --match WwW.gItHuB.cOm --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --match WwW.gItHuB.cOm --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -485,7 +483,7 @@ testMultipleAltNamesOK() {
 testMultipleAltNamesFailOne() {
     # Test with multiple CN's but last one is wrong
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com -m www.github.com -m wrong.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com -m www.github.com -m wrong.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -493,7 +491,7 @@ testMultipleAltNamesFailOne() {
 testMultipleAltNamesFailTwo() {
     # Test with multiple CN's but first one is wrong
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com -m wrong.ch -m www.github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com -m wrong.ch -m www.github.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -501,7 +499,7 @@ testMultipleAltNamesFailTwo() {
 testMultipleAltNamesFailIPOne() {
     # Test with multiple CN's but last one is an incorrect IP
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com -m www.github.com -m 192.168.0.1 --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com -m www.github.com -m 192.168.0.1 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -509,7 +507,7 @@ testMultipleAltNamesFailIPOne() {
 testMultipleAltNamesFailIPTwo() {
     # Test with multiple CN's but first one is an incorrect IP
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com -m 192.168.0.1 -m www.github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com -m 192.168.0.1 -m www.github.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -653,7 +651,7 @@ testFormatShort() {
 
 testMoreErrors() {
     # shellcheck disable=SC2086,SC2126
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com -v --email doesnotexist --critical 1000 --warning 1001 | grep -A 100 '^SSL_CERT CRITICAL' | wc -l | sed 's/ //g')
+    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com -v --email doesnotexist --critical 1000 --warning 1001 | grep -A 100 '^SSL_CERT CRITICAL' | wc -l | sed 's/ //g')
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     # we should get three lines: the plugin output and three errors
@@ -662,7 +660,7 @@ testMoreErrors() {
 
 testMoreErrors2() {
     # shellcheck disable=SC2086,SC2126
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com -v --email doesnotexist --warning 1001 --match DOES_NOT_EXIST | grep -A 100 '^SSL_CERT CRITICAL' | wc -l | sed 's/ //g')
+    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com -v --email doesnotexist --warning 1001 --match DOES_NOT_EXIST | grep -A 100 '^SSL_CERT CRITICAL' | wc -l | sed 's/ //g')
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     # we should get three lines: the plugin output and three errors
@@ -715,7 +713,7 @@ testHTTP2() {
 testForceHTTP2() {
     if "${OPENSSL}" s_client -help 2>&1 | grep -q -F alpn; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --protocol h2 --ignore-exp
+        ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --protocol h2 --ignore-exp
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -777,22 +775,22 @@ testNotExistingHosts() {
 testResolveOverHTTP() {
 
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --resolve-over-http --host github.com --warning 2 --critical 1)
+    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt --resolve-over-http --host github.com --warning 2 --critical 1)
     EXIT_CODE=$?
     assertEquals "wrong exit code (1)" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --resolve-over-http 8.8.8.8 --host github.com --warning 2 --critical 1)
+    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt --resolve-over-http 8.8.8.8 --host github.com --warning 2 --critical 1)
     EXIT_CODE=$?
     assertEquals "wrong exit code (2)" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --resolve-over-http 8.8.8.8 --host github.comm --warning 2 --critical 1)
+    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt --resolve-over-http 8.8.8.8 --host github.comm --warning 2 --critical 1)
     EXIT_CODE=$?
     assertEquals "wrong exit code (3)" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --resolve-over-http 8.8.8.9 --host github.com --timeout 2 --warning 2 --critical 1)
+    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt --resolve-over-http 8.8.8.9 --host github.com --timeout 2 --warning 2 --critical 1)
     EXIT_CODE=$?
     assertEquals "wrong exit code (4)" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
@@ -800,7 +798,7 @@ testResolveOverHTTP() {
 
 testResolveSameName() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --resolve www.github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --resolve www.github.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -817,7 +815,7 @@ testResolveCorrectIP() {
     if command -v dig >/dev/null; then
         RESOLVED_IP="$(dig +short github.com)"
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H github.com --resolve "${RESOLVED_IP}" --ignore-exp
+        ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com --resolve "${RESOLVED_IP}" --ignore-exp
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -991,7 +989,7 @@ testCiphersError() {
 testCRLOK() {
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --host github.com --ignore-exp --ignore-maximum-validity --ignore-ocsp
+    ${SCRIPT} ${GITHUB_OPTIONS} --host github.com --ignore-exp --ignore-maximum-validity --ignore-ocsp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 
@@ -1000,7 +998,7 @@ testCRLOK() {
 testAcceptableClientCertCAMissing() {
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H www.github.com --require-client-cert --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} -H www.github.com --require-client-cert --ignore-exp
     EXIT_CODE=$?
 
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
@@ -1071,7 +1069,7 @@ testIgnoreConnectionStateHTTP() {
         echo 'Using a proxy: skipping tests'
     else
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H www.github.com --port 443 --ignore-connection-problems 0 --ignore-exp
+        ${SCRIPT} ${GITHUB_OPTIONS} -H www.github.com --port 443 --ignore-connection-problems 0 --ignore-exp
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     fi
@@ -1079,7 +1077,7 @@ testIgnoreConnectionStateHTTP() {
 
 testOrganizationFail() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com -o 'SomeOrg' --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com -o 'SomeOrg' --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -1110,14 +1108,14 @@ testOrganizationOKUmlaut() {
 
 testHSTSOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG}--require-http-header strict-transport-security --host github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --require-http-header strict-transport-security --host github.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testHSTSFail() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG}--require-http-header strict-transport-security --host google.com --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --require-http-header strict-transport-security --host google.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -1128,7 +1126,7 @@ testHostCache() {
     ${SCRIPT} ${TEST_DEBUG} --init-host-cache
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp
 
     grep -q '^github.com$' ~/.check_ssl_cert-cache
     EXIT_CODE=$?
@@ -1151,7 +1149,7 @@ testHostCache() {
             echo "IPv6 is working"
 
             # shellcheck disable=SC2086
-            ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp
+            ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp
 
             grep -c '^github.com$' ~/.check_ssl_cert-cache | grep -q '^1$'
             EXIT_CODE=$?
@@ -1184,7 +1182,7 @@ testHostCache() {
 testPurposeCriticalFail() {
     if "${OPENSSL}" x509 -help 2>&1 | "${GREP_BIN}" -q -- "[[:blank:]]-ext[[:blank:]]"; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-purpose-critical
+        ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-purpose-critical
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
     else
@@ -1195,7 +1193,7 @@ testPurposeCriticalFail() {
 testPurposeFail() {
     if "${OPENSSL}" x509 -help 2>&1 | "${GREP_BIN}" -q -- "[[:blank:]]-ext[[:blank:]]"; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-purpose NOT\ EXISTING
+        ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-purpose NOT\ EXISTING
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
     else
@@ -1206,7 +1204,7 @@ testPurposeFail() {
 testPurpose() {
     if "${OPENSSL}" x509 -help 2>&1 | "${GREP_BIN}" -q -- "[[:blank:]]-ext[[:blank:]]"; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-purpose Digital\ Signature
+        ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-purpose Digital\ Signature
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -1238,7 +1236,7 @@ testDNSSECError() {
 
 testXFrameOptionsOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-http-header X-Frame-Options
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-http-header X-Frame-Options
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1250,21 +1248,21 @@ testHTTPHeaders() {
 
 testHTTPHeaderOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-http-header X-Frame-Options --require-http-header x-xss-protection
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-http-header X-Frame-Options --require-http-header x-xss-protection
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testHTTPNoHeaderOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-no-http-header Some-Header --require-http-header x-xss-protection
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-no-http-header Some-Header --require-http-header x-xss-protection
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testHTTPNoHeaderFailed() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --ignore-exp --require-no-http-header X-Frame-Options
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --ignore-exp --require-no-http-header X-Frame-Options
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
@@ -1298,14 +1296,14 @@ testConfigurationWrongOption() {
 
 testRootCertInChainEnforceOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --host www.github.com --check-chain --ignore-exp
+    ${SCRIPT} ${GITHUB_OPTIONS} --host www.github.com --check-chain --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testRootCertNotInChainGitHub() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --verbose | grep -q 'The root certificate is unnecessarily present in the delivered certificate chain'
+    ${SCRIPT} ${GITHUB_OPTIONS} -H github.com --verbose | grep -q 'The root certificate is unnecessarily present in the delivered certificate chain'
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NOT_OK}" "${EXIT_CODE}"
 }

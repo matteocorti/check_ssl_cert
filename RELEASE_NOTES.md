@@ -1,3 +1,1 @@
-An expired certificate without a CN was ignored if the chain contained a valid certificate without a CN.
-Fix ```--rsa```/```--ecdsa``` passing literal quotes to ```-sigalgs```
-Fixed a regression in the bareos and tls protocols introduced by the input sanitization changes.
+The plugin now returns WARNING by default when the delivered chain contains a P-256 CA certificate. Existing checks may start alerting after upgrading. Browsers may reject affected publicly trusted chains from 15 March 2027. For private CAs, use `--ignore-p256-ca` to suppress the warning. Add `--verbose` to list affected certificates even when the warning is suppressed.
