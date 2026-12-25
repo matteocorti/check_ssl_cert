@@ -178,6 +178,8 @@ Options:
                                    attributes.
    -m,--match                      Pattern to match the CN or AltName
                                    (can be specified multiple times)
+                                   For an IP target, explicit matches replace
+                                   the automatic IP address check.
       --maximum-validity [days]    The maximum validity of the certificate
                                    must not exceed 'days' (default 397)
                                    This check is automatic for HTTPS

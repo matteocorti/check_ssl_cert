@@ -463,6 +463,8 @@ usage() {
     # Delimiter at 78 chars ############################################################
     echo "   -m,--match                      Pattern to match the CN or AltName"
     echo "                                   (can be specified multiple times)"
+    echo "                                   For an IP target, explicit matches replace"
+    echo "                                   the automatic IP address check."
     echo "      --maximum-validity [days]    The maximum validity of the certificate"
     echo "                                   must not exceed 'days' (default 397)"
     echo "                                   This check is automatic for HTTPS"
@@ -2804,10 +2806,10 @@ convert_grade() {
 is_ip() {
     ARGUMENT=$1
     debuglog "Checking if ${ARGUMENT} is an IP address"
-    if [ "${ARGUMENT}" != "${ARGUMENT#*[0-9].[0-9]}" ]; then
+    if echo "${ARGUMENT}" | "${GREP_BIN}" -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
         debuglog "${ARGUMENT} is an IPv4 address"
         echo '1'
-    elif [ "${ARGUMENT}" != "${ARGUMENT#*:[0-9a-fA-F]}" ]; then
+    elif [ "${ARGUMENT}" != "${ARGUMENT#*:*:}" ]; then
         debuglog "${ARGUMENT} is an IPv6 address"
         echo '1'
     else
@@ -5222,7 +5224,11 @@ main() {
     fi
 
     ################################################################################
-    # Set NAMES_TO_BE_CHECKED to hostname (replance __HOST__ if present)
+    # With explicit matches an IP is only the connection address (#559).
+    if [ "${HOST_IS_IP}" -eq 1 ]; then
+        NAMES_TO_BE_CHECKED=${NAMES_TO_BE_CHECKED#__HOST__ }
+    fi
+
     # NAMES_TO_BE_CHECKED is a space separated list of hostnames.
     case ${NAMES_TO_BE_CHECKED} in
     *__HOST__*)
@@ -6024,11 +6030,11 @@ main() {
             # see https://github.com/matteocorti/check_ssl_cert/issues/378
 
             if [ -n "${SNI}" ]; then # https://github.com/matteocorti/check_ssl_cert/issues/505
-                debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers --script-args=tls.servername=\"${SNI}\" \"${HOST_ADDR}\" 2>&1 | grep '^|'"
-                OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers --script-args=tls.servername="${SNI}" "${HOST_ADDR}" 2>&1 | grep '^|')
+                debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers --script-args=tls.servername=\"${SNI}\" \"${NMAP_HOST_ADDR}\" 2>&1 | grep '^|'"
+                OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers --script-args=tls.servername="${SNI}" "${NMAP_HOST_ADDR}" 2>&1 | grep '^|')
             else
-                debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers  \"${HOST_ADDR}\" 2>&1 | grep '^|'"
-                OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers "${HOST_ADDR}" 2>&1 | grep '^|')
+                debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers  \"${NMAP_HOST_ADDR}\" 2>&1 | grep '^|'"
+                OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers "${NMAP_HOST_ADDR}" 2>&1 | grep '^|')
             fi
 
             debuglog "offered ciphers and protocols:"
@@ -7148,10 +7154,10 @@ INPUT
             TIMEOUT_REASON="checking ciphers"
             if [ -n "${SNI}" ]; then
                 # shellcheck disable=SC2086
-                exec_with_timeout "" "${NMAP_OUT}" "${NMAP_ERR}" "${NMAP_BIN}" -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} "--script-args=tls.servername=${SNI}" "${HOST_ADDR}" -p "${PORT}"
+                exec_with_timeout "" "${NMAP_OUT}" "${NMAP_ERR}" "${NMAP_BIN}" -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} "--script-args=tls.servername=${SNI}" "${NMAP_HOST_ADDR}" -p "${PORT}"
             else
                 # shellcheck disable=SC2086
-                exec_with_timeout "" "${NMAP_OUT}" "${NMAP_ERR}" "${NMAP_BIN}" -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} "${HOST_ADDR}" -p "${PORT}"
+                exec_with_timeout "" "${NMAP_OUT}" "${NMAP_ERR}" "${NMAP_BIN}" -Pn --script +ssl-enum-ciphers ${NMAP_INETPROTO} "${NMAP_HOST_ADDR}" -p "${PORT}"
             fi
 
             unset TIMEOUT_REASON

@@ -286,6 +286,8 @@ Valid attributes are: enddate, startdate, subject, issuer, modulus, serial, hash
 .TP
 .BR "-m,--match" " name"
 Pattern to match the CN or AltName (can be specified multiple times)
+For an IP target, explicit matches replace
+the automatic IP address check.
 .TP
 .BR "   --maximum-validity" " [days]"
 The maximum validity of the certificate must not exceed 'days' (default 397). This check is automatic for HTTPS

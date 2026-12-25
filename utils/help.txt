@@ -243,8 +243,10 @@
 -i,--issuer issuer;match the issuer of the certificate
 -i,--issuer issuer;You can specify different issuers
 -i,--issuer issuer;separated by a pipe
--m,--match name;(can be specified multiple times)
--m,--match name;Pattern to match the CN or AltName
+ -m,--match;Pattern to match the CN or AltName
+ -m,--match;(can be specified multiple times)
+ -m,--match;For an IP target, explicit matches replace
+ -m,--match;the automatic IP address check.
 -o,--org org;Pattern to match the organization of the
 -o,--org org;certificate
 -p,--port port;TCP port number (default 443)

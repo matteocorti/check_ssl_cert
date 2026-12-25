@@ -205,12 +205,12 @@ checkP256CA() {
 }
 
 cleanupTestSuite() {
-    stopDaneServer
+    stopTestServer
     cleanup "$1"
 }
 
 oneTimeSetUp() {
-    DANE_SERVER_PID=""
+    TEST_SERVER_PID=""
     # constants
 
     NAGIOS_OK=0
@@ -286,7 +286,7 @@ seconds2String() {
 }
 
 oneTimeTearDown() {
-    stopDaneServer
+    stopTestServer
     # Cleanup before program termination
     # Using named signals to be POSIX compliant
     # shellcheck disable=SC2086
@@ -677,12 +677,89 @@ testRSASignatureAlgorithms() {
 
 }
 
-stopDaneServer() {
-    if [ -n "${DANE_SERVER_PID}" ]; then
-        kill "${DANE_SERVER_PID}" 2>/dev/null || :
-        wait "${DANE_SERVER_PID}" 2>/dev/null || :
-        DANE_SERVER_PID=""
+startTestServer() {
+    create_temporary_test_file
+    TEST_SERVER_LOG=${TEMPFILE}
+    # Ask the OS to assign a port. OpenSSL reports it once the socket is listening.
+    "${OPENSSL}" s_server -accept 127.0.0.1:0 -cert "${CERT}" -key "${KEY}" -www >"${TEST_SERVER_LOG}" 2>&1 &
+    TEST_SERVER_PID=$!
+    TEST_SERVER_PORT=""
+    ATTEMPTS=0
+    while [ "${ATTEMPTS}" -lt 50 ] && kill -0 "${TEST_SERVER_PID}" 2>/dev/null; do
+        TEST_SERVER_PORT=$(sed -n 's/^ACCEPT 127\.0\.0\.1:\([1-9][0-9]*\)$/\1/p' "${TEST_SERVER_LOG}")
+        if [ -n "${TEST_SERVER_PORT}" ]; then
+            break
+        fi
+        ATTEMPTS=$((ATTEMPTS + 1))
+        sleep 0.1
+    done
+    if [ -z "${TEST_SERVER_PORT}" ]; then
+        stopTestServer
+        fail "DANE server did not start: $(cat "${TEST_SERVER_LOG}")"
+        return 1
     fi
+}
+
+stopTestServer() {
+    if [ -n "${TEST_SERVER_PID}" ]; then
+        kill "${TEST_SERVER_PID}" 2>/dev/null || :
+        wait "${TEST_SERVER_PID}" 2>/dev/null || :
+        TEST_SERVER_PID=""
+    fi
+}
+
+testIPMatches() {
+    create_temporary_test_file
+    KEY=${TEMPFILE}
+    create_temporary_test_file
+    CERT=${TEMPFILE}
+    create_temporary_test_file
+    CONFIGURATION=${TEMPFILE}
+    cat >"${CONFIGURATION}" <<'EOF'
+[req]
+distinguished_name=dn
+x509_extensions=extensions
+[dn]
+[extensions]
+subjectAltName=DNS:example.test,DNS:alias.test
+EOF
+    "${OPENSSL}" req -x509 -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 60 -subj '/CN=example.test' -config "${CONFIGURATION}" >/dev/null 2>&1
+    startTestServer || return 1
+
+    checkIPMatch "${NAGIOS_CRITICAL}"
+    checkIPMatch "${NAGIOS_OK}" -m example.test -m alias.test
+    checkIPMatch "${NAGIOS_CRITICAL}" -m example.test -m wrong.test
+    checkIPMatch "${NAGIOS_CRITICAL}" -m wrong.test --ignore-host-cn
+    stopTestServer
+    assertEquals 'DNS name with numeric labels' 0 "$(is_ip node1.2.example)"
+    assertEquals 'bracketed IPv6' 1 "$(is_ip '[2001:db8::1]')"
+}
+
+checkIPMatch() {
+    EXPECTED=$1
+    shift
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} --assume-online --no-proxy -H 127.0.0.1 -p "${TEST_SERVER_PORT}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity "$@"
+    assertEquals "IP target with $*" "${EXPECTED}" "$?"
+}
+
+testIPv6Nmap() {
+    create_temporary_test_file
+    FAKE_NMAP=${TEMPFILE}
+    create_temporary_test_file
+    export NMAP_ARGS_FILE="${TEMPFILE}"
+    cat >"${FAKE_NMAP}" <<'EOF'
+#!/bin/sh
+echo "$*" >>"${NMAP_ARGS_FILE}"
+echo '| ssl-enum-ciphers:'
+echo '|_  least strength: A'
+EOF
+    chmod +x "${FAKE_NMAP}"
+    # shellcheck disable=SC2086
+    ${SCRIPT} ${TEST_DEBUG} -H 2001:1234::1 -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --nmap-with-proxy --nmap-bin "${FAKE_NMAP}" --check-ciphers A --require-no-tls1
+    assertEquals 'IPv6 cipher and protocol checks' "${NAGIOS_OK}" "$?"
+    assertEquals 'both scans must use the unbracketed address' 2 "$(grep -c ' 2001:1234::1' "${NMAP_ARGS_FILE}")"
+    unset NMAP_ARGS_FILE
 }
 
 testDANE() {
@@ -706,38 +783,19 @@ testDANE() {
     HASH=$(${OPENSSL} x509 -in "${CERT}" -noout -pubkey | ${OPENSSL} pkey -pubin -outform DER | ${OPENSSL} dgst -sha256 | sed 's/.* //')
     WRONG_HASH=$(printf '%064d' 0)
 
-    create_temporary_test_file
-    DANE_LOG=${TEMPFILE}
-    # Ask the OS to assign a port. OpenSSL reports it once the socket is listening.
-    "${OPENSSL}" s_server -accept 127.0.0.1:0 -cert "${CERT}" -key "${KEY}" -www >"${DANE_LOG}" 2>&1 &
-    DANE_SERVER_PID=$!
-    DANE_PORT=""
-    ATTEMPTS=0
-    while [ "${ATTEMPTS}" -lt 50 ] && kill -0 "${DANE_SERVER_PID}" 2>/dev/null; do
-        DANE_PORT=$(sed -n 's/^ACCEPT 127\.0\.0\.1:\([1-9][0-9]*\)$/\1/p' "${DANE_LOG}")
-        if [ -n "${DANE_PORT}" ]; then
-            break
-        fi
-        ATTEMPTS=$((ATTEMPTS + 1))
-        sleep 0.1
-    done
-    if [ -z "${DANE_PORT}" ]; then
-        stopDaneServer
-        fail "DANE server did not start: $(cat "${DANE_LOG}")"
-        return 1
-    fi
+    startTestServer || return 1
 
     # two records (e.g., during a key rollover): one matches
     printf '#!/bin/sh\necho "3 1 1 %s"\necho "3 1 1 %s"\n' "${WRONG_HASH}" "${HASH}" >"${FAKE_DIG}"
     chmod +x "${FAKE_DIG}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${DANE_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with --dane" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${DANE_PORT}" -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with --dane 311" "${NAGIOS_OK}" "${EXIT_CODE}"
 
@@ -745,11 +803,11 @@ testDANE() {
     printf '#!/bin/sh\necho "3 1 1 %s"\n' "${WRONG_HASH}" >"${FAKE_DIG}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${DANE_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with a wrong TLSA record" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
-    stopDaneServer
+    stopTestServer
 
 }
 

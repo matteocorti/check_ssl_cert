@@ -1,3 +1,8 @@
+2026-12-25  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert: Check only explicit --match names for IP targets
+        and pass unbracketed IPv6 addresses to nmap (#559).
+
 2026-12-25  Sebastian Chrostek
 
         * check_ssl_cert: Fixed --dane passing the TLSA records to OpenSSL split at the blanks
