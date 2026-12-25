@@ -1182,6 +1182,31 @@ testP256IntermediateAndRootCA() {
     checkP256CA "${NAGIOS_OK}" 'element 2 (test-intermediate), element 3 (test-root)' --ignore-p256-ca --verbose
 }
 
+testRootInDeliveredChain() {
+    createTestChain rsa rsa rsa
+    # Include the subject and issuer lines printed by s_client -showcerts.
+    {
+        cat "${LEAF}" "${INTERMEDIATE}"
+        printf ' 2 s:CN = test-root\n   i:CN = test-root\n'
+        cat "${ROOT}"
+    } >"${CHAIN}"
+    set -- -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct --ignore-ocsp --ignore-crl
+    output=$("${SCRIPT}" "$@" --check-chain)
+    assertEquals "extra root is a warning" "${NAGIOS_WARNING}" "$?"
+    assertContains "root diagnostic" "${output}" "The root certificate is unnecessarily present"
+    "${SCRIPT}" "$@"
+    assertEquals "chain check disabled" "${NAGIOS_OK}" "$?"
+    "${SCRIPT}" "$@" --check-chain --match wrong.example.org
+    assertEquals "name mismatch remains critical" "${NAGIOS_CRITICAL}" "$?"
+
+    {
+        printf ' 0 s:CN = test-root\n   i:CN = test-root\n'
+        cat "${ROOT}"
+    } >"${CHAIN}"
+    "${SCRIPT}" "$@" --check-chain --selfsigned --allow-empty-san --match test-root
+    assertEquals "standalone self-signed certificate" "${NAGIOS_OK}" "$?"
+}
+
 testP256CADoesNotHideCritical() {
     createTestChain secp384r1 prime256v1 rsa
     checkP256CA "${NAGIOS_CRITICAL}" '' -m wrong.com

@@ -1,5 +1,11 @@
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (check_endpoint): Warn when --check-chain finds an
+        unnecessary root in a delivered chain of multiple certificates (#547).
+        * test/unit_tests.sh (testRootInDeliveredChain): Check the exit code,
+        default behavior and precedence of a certificate name mismatch.
+        * README.md, check_ssl_cert.1, check_ssl_cert_icinga2.conf,
+        utils/help.txt: Update the --check-chain description.
         * check_ssl_cert (fetch_ssl_labs, parse_command_line_options): Use
         SSL Labs API v4 with --ssl-labs-email and v3 otherwise. Report API
         errors without waiting for the polling timeout (#522).

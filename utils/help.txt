@@ -8,8 +8,8 @@
 --allow-empty-san;Allow certificates without Subject
 --allow-empty-san;Alternative Names (SANs)
 --assume-online;Do not check if the port is open
---check-chain;The certificate chain cannot contain
---check-chain;double or root certificates
+--check-chain;Warn on an unnecessary root certificate.
+--check-chain;Conflicting duplicates remain critical.
 --check-ciphers grade;Check the offered ciphers
 --check-ciphers-warnings;Critical if nmap reports a warning for an
 --check-ciphers-warnings;offered cipher

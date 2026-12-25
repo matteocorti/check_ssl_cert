@@ -312,8 +312,8 @@ usage() {
     echo "                                   Can be fractional days, e.g., 0.5, or a"
     echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${CRITICAL_DAYS}"
-    echo "      --check-chain                The certificate chain cannot contain"
-    echo "                                   double or root certificates"
+    echo "      --check-chain                Warn on an unnecessary root certificate."
+    echo "                                   Conflicting duplicates remain critical."
     echo "      --check-ciphers grade        Check the offered ciphers"
     echo "      --check-ciphers-warnings     Critical if nmap reports a warning for an"
     echo "                                   offered cipher"
@@ -6844,8 +6844,7 @@ EOF
             fi
         done
 
-        # check the certificate chain to see if the root certificate in unnecessarily delivered
-        # and issue a warning if it is the case
+        # A standalone self-signed certificate is not an extra root.
 
         # if issuer of the last element is the same as the element itself we have a root cert
         #
@@ -6859,11 +6858,11 @@ EOF
 
         matches=$("${GREP_BIN}" '^ [0-9 ] [si]:' "${CERT}" | tail -n 2 | sed 's/^[ 0-9]* [si]://' | uniq -c | wc -l)
 
-        if [ "${matches}" -eq 1 ]; then
+        if [ "${NUM_CERTIFICATES}" -gt 1 ] && [ "${matches}" -eq 1 ]; then
             debuglog "The root certificate is present in the chain"
             verboselog "The root certificate is unnecessarily present in the delivered certificate chain"
             if [ -n "${CHECK_CHAIN}" ]; then
-                prepend_critical_message "The root certificate is unnecessarily present in the delivered certificate chain"
+                append_warning_message "The root certificate is unnecessarily present in the delivered certificate chain"
             fi
         fi
 

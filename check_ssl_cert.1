@@ -52,7 +52,7 @@ Use client certificate to authenticate
 Minimum number of days a certificate has to be valid to issue a critical status. Can be fractional days, e.g., 0.5, or a percentage of lifetime remaining, e.g. 10%. Default: 15
 .TP
 .BR "   --check-chain"
-The certificate chain cannot contain double or root certificates
+Warn on an unnecessary root certificate. Conflicting duplicates remain critical.
 .TP
 .BR "   --check-ciphers" " grade"
 Check the offered ciphers

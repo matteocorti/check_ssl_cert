@@ -43,8 +43,8 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 15
-      --check-chain                The certificate chain cannot contain
-                                   double or root certificates
+      --check-chain                Warn on an unnecessary root certificate.
+                                   Conflicting duplicates remain critical.
       --check-ciphers grade        Check the offered ciphers
       --check-ciphers-warnings     Critical if nmap reports a warning for an
                                    offered cipher
