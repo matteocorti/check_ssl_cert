@@ -889,8 +889,9 @@ testCiphersOK() {
             # check if ssl-enum-ciphers is present
             if ! nmap --script ssl-enum-ciphers 2>&1 | grep -q -F 'NSE: failed to initialize the script engine'; then
 
+                # Cloudflare can serve the WE1 P-256 intermediate. Only check cipher grades here.
                 # shellcheck disable=SC2086
-                ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H cloudflare.com --check-ciphers C --ignore-exp
+                ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H cloudflare.com --check-ciphers C --ignore-exp --ignore-p256-ca
                 EXIT_CODE=$?
                 assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 
@@ -1243,7 +1244,7 @@ testXFrameOptionsOK() {
 
 testHTTPHeaders() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H securityheaders.com --ignore-exp --debug-headers
+    ${SCRIPT} ${TEST_DEBUG} -H securityheaders.com --ignore-exp --ignore-p256-ca --debug-headers
 }
 
 testHTTPHeaderOK() {
