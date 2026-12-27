@@ -6297,42 +6297,31 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     # Check for disallowed protocols
     if [ -n "${DISALLOWED_PROTOCOLS}" ]; then
 
-        if [ -n "${DISABLE_NMAP}" ]; then
+        # see https://github.com/matteocorti/check_ssl_cert/issues/378
 
-            if [ -n "${USING_A_PROXY}" ]; then
-                verboselog "Using a proxy: cannot check for disable protocols"
-                debuglog "Using a proxy: cannot check for disable protocols"
-            fi
-
+        if [ -n "${SNI}" ]; then # https://github.com/matteocorti/check_ssl_cert/issues/505
+            debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers --script-args=tls.servername=\"${SNI}\" \"${NMAP_HOST_ADDR}\" 2>&1 | grep '^|'"
+            OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers --script-args=tls.servername="${SNI}" "${NMAP_HOST_ADDR}" 2>&1 | grep '^|')
         else
+            debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers  \"${NMAP_HOST_ADDR}\" 2>&1 | grep '^|'"
+            OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers "${NMAP_HOST_ADDR}" 2>&1 | grep '^|')
+        fi
 
-            # see https://github.com/matteocorti/check_ssl_cert/issues/378
+        debuglog "offered ciphers and protocols:"
+        debuglog "${OFFERED_PROTOCOLS}" | sed 's/^|/[DBG] /'
 
-            if [ -n "${SNI}" ]; then # https://github.com/matteocorti/check_ssl_cert/issues/505
-                debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers --script-args=tls.servername=\"${SNI}\" \"${NMAP_HOST_ADDR}\" 2>&1 | grep '^|'"
-                OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers --script-args=tls.servername="${SNI}" "${NMAP_HOST_ADDR}" 2>&1 | grep '^|')
-            else
-                debuglog "Executing ${NMAP_BIN} -Pn -p \"${PORT}\" \"${NMAP_INETPROTO}\" --script +ssl-enum-ciphers  \"${NMAP_HOST_ADDR}\" 2>&1 | grep '^|'"
-                OFFERED_PROTOCOLS=$(${NMAP_BIN} -Pn -p "${PORT}" "${NMAP_INETPROTO}" --script +ssl-enum-ciphers "${NMAP_HOST_ADDR}" 2>&1 | grep '^|')
+        DISALLOWED_PROTOCOLS_FAIL=
+        for protocol in ${DISALLOWED_PROTOCOLS}; do
+            debuglog "Checking if '${protocol}' is offered"
+            if echo "${OFFERED_PROTOCOLS}" | "${GREP_BIN}" -F -v 'No supported ciphers found' | "${GREP_BIN}" -q "${protocol}"; then
+                debuglog "'${protocol}' is offered"
+                DISALLOWED_PROTOCOLS_FAIL=1
+                prepend_critical_message "${protocol} is offered"
             fi
+        done
 
-            debuglog "offered ciphers and protocols:"
-            debuglog "${OFFERED_PROTOCOLS}" | sed 's/^|/[DBG] /'
-
-            DISALLOWED_PROTOCOLS_FAIL=
-            for protocol in ${DISALLOWED_PROTOCOLS}; do
-                debuglog "Checking if '${protocol}' is offered"
-                if echo "${OFFERED_PROTOCOLS}" | "${GREP_BIN}" -F -v 'No supported ciphers found' | "${GREP_BIN}" -q "${protocol}"; then
-                    debuglog "'${protocol}' is offered"
-                    DISALLOWED_PROTOCOLS_FAIL=1
-                    prepend_critical_message "${protocol} is offered"
-                fi
-            done
-
-            if [ -z "${DISALLOWED_PROTOCOLS_FAIL}" ]; then
-                verboselog "no disallowed protocols offered"
-            fi
-
+        if [ -z "${DISALLOWED_PROTOCOLS_FAIL}" ]; then
+            verboselog "no disallowed protocols offered"
         fi
 
     fi
