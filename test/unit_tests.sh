@@ -560,6 +560,9 @@ EOF
         VERBOSE=0
         OPENSSL_COMMAND=x509
         scenario=$1
+        el_number=1
+        INETPROTO=$3
+        HTTP_USER_AGENT=$4
         OCSP_IGNORE_ERRORS=$2
         CERT_ELEMENT=${LEAF}
         ISSUER_HASH=$(extract_cert_attribute issuer_hash "${LEAF}")
@@ -568,7 +571,13 @@ EOF
         trap 'rm -f "${cached}"; rmdir "${ISSUER_CERT_CACHE}"' EXIT
         cp "${OLD_CA}" "${cached}"
         exec_with_timeout() {
-            for url in "$@"; do :; done
+            # The CA may only support the other address family (#591).
+            for url in "$@"; do
+                case "${url}" in
+                -4|-6) return 7 ;;
+                esac
+            done
+            [ "${scenario}" != offline ] || return 6
             case "${url}" in
             */old) cat "${OLD_CA}" >"$2" ;;
             */bad) echo 'invalid certificate' >"$2" ;;
@@ -583,7 +592,7 @@ EOF
             *) exit 1 ;;
             esac
         }
-        prepend_critical_message() { echo "critical"; }
+        prepend_critical_message() { echo "$1"; }
         fetch_issuer_cert
         if [ "${scenario}" = valid ]; then
             cmp -s "${ISSUER_CERT}" "${INTERMEDIATE}" && cmp -s "${cached}" "${INTERMEDIATE}" && echo matched
@@ -591,7 +600,11 @@ EOF
     )
 
     assertEquals "use and cache the matching issuer" matched "$(runIssuerCheck valid)"
-    assertEquals "no matching issuer" critical "$(runIssuerCheck invalid)"
+    assertEquals "IPv6 endpoint with IPv4-only CA" matched "$(runIssuerCheck valid '' -6)"
+    assertEquals "IPv4 endpoint with IPv6-only CA" matched "$(runIssuerCheck valid '' -4 'test agent')"
+    assertEquals "no matching issuer" "OCSP error: no matching CA issuer for certificate element 1" "$(runIssuerCheck invalid)"
+    assertEquals "issuer download failed" "OCSP error: unable to download CA issuer for certificate element 1" "$(runIssuerCheck offline)"
+    assertEquals "ignored download error" "" "$(runIssuerCheck offline 1)"
     assertEquals "ignored OCSP error" "" "$(runIssuerCheck invalid 1)"
 }
 

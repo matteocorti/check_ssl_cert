@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.107.1
+VERSION=2.107.2
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -2058,6 +2058,7 @@ issuer_matches() {
 # Select the first matching OCSP issuer from the cache or CA Issuers URIs.
 fetch_issuer_cert() {
     ISSUER_CERT=
+    issuer_downloaded=
     ISSUER_TIME_OPTION=
     if "${OPENSSL}" verify -help 2>&1 | "${GREP_BIN}" -q -- '-no_check_time'; then
         ISSUER_TIME_OPTION=-no_check_time
@@ -2097,13 +2098,14 @@ fetch_issuer_cert() {
 
         debuglog "Fetching issuer certificate ${ELEMENT_ISSUER_URI} to ${ISSUER_CERT_TMP}"
 
+        # The CA host may not support the address family selected for the endpoint.
         TIMEOUT_REASON="Fetching issuer ${ELEMENT_ISSUER_URI}"
         if [ -n "${HTTP_USER_AGENT}" ]; then
             # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
+            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} --fail --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
         else
             # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${ELEMENT_ISSUER_URI}"
+            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} --fail --silent --location "${ELEMENT_ISSUER_URI}"
         fi
         issuer_status=$?
         unset TIMEOUT_REASON
@@ -2111,6 +2113,8 @@ fetch_issuer_cert() {
             debuglog "Unable to download issuer from ${ELEMENT_ISSUER_URI}"
             continue
         fi
+
+        issuer_downloaded=1
 
         # Normalize DER certificates and PEM or DER PKCS #7 responses.
         if ! "${GREP_BIN}" -q -- '-----BEGIN CERTIFICATE-----' "${ISSUER_CERT_TMP}"; then
@@ -2167,7 +2171,11 @@ ${ELEMENT_ISSUER_URIS}
 EOF
 
     if [ -z "${OCSP_IGNORE_ERRORS}" ]; then
-        prepend_critical_message "OCSP error: no matching CA issuer for certificate element ${el_number}"
+        if [ -n "${issuer_downloaded}" ]; then
+            prepend_critical_message "OCSP error: no matching CA issuer for certificate element ${el_number}"
+        else
+            prepend_critical_message "OCSP error: unable to download CA issuer for certificate element ${el_number}"
+        fi
     fi
 }
 

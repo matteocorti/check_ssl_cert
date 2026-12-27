@@ -1,5 +1,7 @@
 # News
 
+* 2026-12-27 Version 2.107.2
+  * Fixed OCSP checks with `-4` or `-6` when the CA issuer certificate is only available over the other IP version (#591).
 * 2026-12-27 Version 2.107.1
   * `--require-no-ssl2`, `--require-no-ssl3` and `--require-no-tls*` now return `UNKNOWN` when nmap is unavailable or disabled. Previously, the plugin could report `OK` without checking the requested protocols (#592).
 * 2026-12-26 Version 2.107.0

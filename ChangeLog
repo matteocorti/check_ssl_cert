@@ -1,5 +1,11 @@
 2026-12-27  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (fetch_issuer_cert): Let curl select the address
+        family for OCSP issuer downloads independently of the endpoint.
+        Distinguish download failures from issuer mismatches (#591).
+        * test/unit_tests.sh (testMultipleOCSPIssuers): Cover IPv4 and
+        IPv6 endpoints with issuers on the other address family, failed
+        downloads and ignored OCSP errors.
         * check_ssl_cert (check_endpoint): Remove the unreachable
         DISABLE_NMAP branch from the disallowed protocol check (#594).
 
