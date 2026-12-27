@@ -1273,9 +1273,11 @@ testConfigurationOK() {
     CONFIGURATION=${TEMPFILE}
     echo "--verbose" >>"${CONFIGURATION}"
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H matteo.ethz.ch --configuration "${CONFIGURATION}" | grep -q 'The certificate for this site contains'
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct \
+        --configuration "${CONFIGURATION}" 2>&1)
     EXIT_CODE=$?
-    assertEquals "wrong exit code" "${OK}" "${EXIT_CODE}"
+    assertEquals "Configuration check failed: ${OUTPUT}" "${NAGIOS_OK}" "${EXIT_CODE}"
+    assertContains "Expected verbose output from configuration: ${OUTPUT}" "${OUTPUT}" "The certificate for this site contains"
 }
 
 testConfigurationMissingFile() {
