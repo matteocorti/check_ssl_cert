@@ -1,5 +1,7 @@
 # News
 
+* 2026-12-27 Version 2.107.1
+  * `--require-no-ssl2`, `--require-no-ssl3` and `--require-no-tls*` now return `UNKNOWN` when nmap is unavailable or disabled. Previously, the plugin could report `OK` without checking the requested protocols (#592).
 * 2026-12-26 Version 2.107.0
   * Added `--last-element-only` to check the last certificate regardless of chain length (#549).
   * `--check-chain` now reports WARNING for an unnecessary root certificate in the delivered chain (#547).

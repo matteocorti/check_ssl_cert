@@ -1,3 +1,8 @@
+2026-12-27  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (check_endpoint): Remove the unreachable
+        DISABLE_NMAP branch from the disallowed protocol check (#594).
+
 2026-12-27  kanalia7355  <176662401+kanalia7355@users.noreply.github.com>
 
         * check_ssl_cert (check_endpoint): Report UNKNOWN instead of
@@ -6,6 +11,11 @@
         (#592).
         * test/unit_tests.sh (testRequireNoTlsWithoutNmap): Test that
         --require-no-tls1 without nmap does not succeed.
+
+2026-12-26  Matteo Corti  <matteo@corti.li>
+
+        * test/integration_tests.sh (testCiphersOK, testXFrameOptionsOK):
+        Ignore P-256 CA warnings in these tests.
 
 2026-12-25  Matteo Corti  <matteo@corti.li>
 

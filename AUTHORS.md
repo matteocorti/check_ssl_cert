@@ -172,3 +172,4 @@ Maintainer: [Matteo Corti](https://github.com/matteocorti) <[matteo@corti.li](ma
 * Many thanks to [LUMPEN](https://github.com/lumpenop) for the RSA and ECDSA literal quotes fix
 * Many thanks to [taptraderking](https://github.com/taptraderking) for the P-256 key warning
 * Many thanks to [Sebastian Chrostek](https://github.com/chrostek) for the DANE fix
+* Many thanks to [kanalia7355](https://github.com/kanalia7355) for fixing the silent skip of SSL and TLS protocol checks when nmap is unavailable or disabled

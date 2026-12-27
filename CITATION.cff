@@ -131,6 +131,8 @@ authors:
   website: https://github.com/Mic92
 - name: juckerf
   website: https://github.com/juckerf
+- name: kanalia7355
+  website: https://github.com/kanalia7355
 - family-names: "McCormack"
   given-names: "Kenny"
 - family-names: "Jahn"
@@ -310,8 +312,8 @@ authors:
 - name: Zadkiel
   website: https://github.com/aslafy-z
 title: "check_ssl_cert"
-version: 2.107.0
-date-released: 2026-12-26
+version: 2.107.1
+date-released: 2026-12-27
 url: "https://github.com/matteocorti/check_ssl_cert"
 repository-code: "https://github.com/matteocorti/check_ssl_cert"
 keywords:
