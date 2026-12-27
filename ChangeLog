@@ -1,3 +1,12 @@
+2026-12-27  kanalia7355  <176662401+kanalia7355@users.noreply.github.com>
+
+        * check_ssl_cert (check_endpoint): Report UNKNOWN instead of
+        silently succeeding when --require-no-ssl2, --require-no-ssl3 or
+        --require-no-tls* is specified but nmap is unavailable or disabled
+        (#592).
+        * test/unit_tests.sh (testRequireNoTlsWithoutNmap): Test that
+        --require-no-tls1 without nmap does not succeed.
+
 2026-12-25  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert (check_endpoint): Add --last-element-only to select

@@ -5899,6 +5899,9 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             [ -z "${ASSUME_ONLINE}" ]; then
             unknown "--ignore-connection-problems requires nmap"
         fi
+        if [ -n "${DISALLOWED_PROTOCOLS}" ]; then
+            unknown "--require-no-ssl2, --require-no-ssl3 and --require-no-tls* require nmap, which is unavailable or disabled"
+        fi
     fi
 
     # nmap does not understand brackets in IPv6 addresses
