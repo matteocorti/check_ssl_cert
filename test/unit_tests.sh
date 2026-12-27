@@ -972,6 +972,19 @@ EOF
     unset NMAP_ARGS_FILE
 }
 
+testRequireNoTlsWithoutNmap() {
+
+    # --require-no-tls* is checked with nmap: without nmap it must not
+    # silently succeed. --assume-online disables nmap deterministically,
+    # independently of whether nmap is installed on the test system.
+    # shellcheck disable=SC2086
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
+    EXIT_CODE=$?
+    assertEquals "--require-no-tls1 without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
+    assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
+
+}
+
 testDANE() {
 
     # the TLSA records must be passed to OpenSSL as single arguments
