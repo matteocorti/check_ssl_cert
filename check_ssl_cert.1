@@ -1,7 +1,7 @@
 .\" Process this file with
 .\" groff -man -Tascii check_ssl_cert.1
 .\"
-.TH "check_ssl_cert" 1 "December, 2026" "2.107.3" "USER COMMANDS"
+.TH "check_ssl_cert" 1 "December, 2026" "2.108.0" "USER COMMANDS"
 .SH NAME
 check_ssl_cert \- checks the validity of X.509 certificates
 .SH SYNOPSIS
@@ -50,6 +50,9 @@ Use client certificate to authenticate
 .TP
 .BR "-c,--critical" " days"
 Minimum number of days a certificate has to be valid to issue a critical status. Can be fractional days, e.g., 0.5, or a percentage of lifetime remaining, e.g. 10%. Default: 15
+.TP
+.BR "   --critical-chain" " value"
+Critical threshold for chain elements after the leaf. Defaults to --critical. Use fractional or whole days or a percentage of each certificate lifetime.
 .TP
 .BR "   --check-chain"
 Warn on an unnecessary root certificate. Conflicting duplicates remain critical.
@@ -322,6 +325,9 @@ This may be an intermediate CA if the server omits the root.
 Hostname and trust checks still apply. Cannot be combined with
 --first-element-only, --element or --skip-element.
 .TP
+.BR "   --lifetime-percentage"
+Report remaining lifetime percentages in performance data and Prometheus. Values range from 0 to 100 with two decimal places.
+.TP
 .BR "   --long-output" " list"
 Append the specified comma separated (no spaces) list of attributes to the plugin output on additional lines.
 Valid attributes are: enddate, startdate, subject, issuer, modulus, serial, hash, email, ocsp_uri and fingerprint. 'all' will include all the available attributes.
@@ -500,7 +506,7 @@ Allow self-signed certificates
 Pattern to match the serial number
 .TP
 .BR "--skip-element" " number"
-Skip certificate N (1-based). Repeat the option to skip multiple certificates.
+Skip certificate N (1-based, repeatable). Repeat the option to skip multiple certificates.
 .TP
 .BR "   --sni" " name"
 Set the TLS SNI (Server Name Indication) extension in the ClientHello message to 'name'
@@ -551,6 +557,9 @@ Version
 .TP
 .BR "-w,--warning" " days"
 Minimum number of days a certificate has to be valid to issue a warning status. Can be fractional days, e.g., 0.5, or a percentage of lifetime remaining, e.g. 10%. Default: 20
+.TP
+.BR "   --warning-chain" " value"
+Warning threshold for chain elements after the leaf. Defaults to --warning. Use fractional or whole days or a percentage of each certificate lifetime.
 .TP
 .BR "   --xmpphost" " name"
 Specify the host for the 'to' attribute of the stream element

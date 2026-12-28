@@ -1,5 +1,21 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (parse_command_line_options, check_cert_end_date):
+        Add --warning-chain and --critical-chain with per-option fallback
+        and per-certificate resolution of mixed thresholds (#595).
+        Compare remaining seconds when selecting the earliest expiry.
+        (prometheus_output, prometheus_label): Add --lifetime-percentage
+        for Nagios and Prometheus and escape label values.
+        (checkend): Distinguish OpenSSL failures from expiration.
+        * test/unit_tests.sh: Cover mixed thresholds, independent fallback,
+        chain selection, the cross-sign in #595, metrics and OpenSSL errors.
+        * README.md, check_ssl_cert.1, utils/help.txt, check_ssl_cert.completion,
+        check_ssl_cert_icinga2.conf: Document and expose the new options.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.108.0.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert (list_contains, check_endpoint): Match chain
         positions and common names as literal, complete lines.
         (parse_command_line_options): Validate and normalize skip indices.

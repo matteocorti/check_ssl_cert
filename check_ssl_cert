@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.107.3
+VERSION=2.108.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -52,7 +52,7 @@ DEFAULT_REQUIRED_HTTP_HEADERS="strict-transport-security,Content-Security-Policy
 DEFAULT_UNREQUIRED_HTTP_HEADERS="X-Powered-By,X-Aspnet-Version,X-XSS-Protection,X-AspNetMvc-Version"
 EARLIEST_VALIDITY_DATE=""
 EARLIEST_VALIDITY_ELEMENT=1
-EARLIEST_VALIDITY_HOURS=""
+EARLIEST_VALIDITY_SECONDS=""
 HOST_CACHE="${HOME}/.check_ssl_cert-cache"
 REQUIRED_HTTP_HEADERS=""
 UNREQUIRED_HTTP_HEADERS=""
@@ -312,6 +312,8 @@ usage() {
     echo "                                   Can be fractional days, e.g., 0.5, or a"
     echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${CRITICAL_DAYS}"
+    echo "      --critical-chain value       Critical threshold for chain elements"
+    echo "                                   after the leaf. Defaults to --critical."
     echo "      --check-chain                Warn on an unnecessary root certificate."
     echo "                                   Conflicting duplicates remain critical."
     echo "      --check-ciphers grade        Check the offered ciphers"
@@ -459,6 +461,8 @@ usage() {
     echo "                                   https://www.ssllabs.com/about/terms.html)"
     echo "      --last-element-only          Check only the last certificate in the"
     echo "                                   delivered chain"
+    echo "      --lifetime-percentage        Report remaining lifetime percentages"
+    echo "                                   in performance data and Prometheus."
     echo "      --long-output list           Append the specified comma separated (no"
     echo "                                   spaces) list of attributes to the plugin"
     echo "                                   output on additional lines"
@@ -603,6 +607,8 @@ usage() {
     echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${WARNING_DAYS}"
     # Delimiter at 78 chars ############################################################
+    echo "      --warning-chain value        Warning threshold for chain elements"
+    echo "                                   after the leaf. Defaults to --warning."
     echo "      --xmpphost name              Specify the host for the 'to' attribute"
     echo "                                   of the stream element"
     # Delimiter at 78 chars ############################################################
@@ -1181,6 +1187,11 @@ prepend_critical_message() {
 }
 
 ################################################################################
+# Escape backslashes, double quotes and newlines in Prometheus label values.
+prometheus_label() {
+    printf '%s\n' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 {printf "\\n"} {printf "%s", $0}'
+}
+
 # Adds a line to the prometheus status output
 # Params
 #   $1 line to be added
@@ -1193,7 +1204,8 @@ add_prometheus_status_output_line() {
     if [ -n "${PROMETHEUS}" ]; then
 
         if [ -n "${PROMETHEUS_OUTPUT_STATUS}" ]; then
-            PROMETHEUS_OUTPUT_STATUS="${PROMETHEUS_OUTPUT_STATUS}\\n${PROMETHEUS_LINE}"
+            PROMETHEUS_OUTPUT_STATUS="${PROMETHEUS_OUTPUT_STATUS}
+${PROMETHEUS_LINE}"
         else
             PROMETHEUS_OUTPUT_STATUS="${PROMETHEUS_LINE}"
         fi
@@ -1215,7 +1227,8 @@ add_prometheus_valid_output_line() {
     if [ -n "${PROMETHEUS}" ]; then
 
         if [ -n "${PROMETHEUS_OUTPUT_VALID}" ]; then
-            PROMETHEUS_OUTPUT_VALID="${PROMETHEUS_OUTPUT_VALID}\\n${PROMETHEUS_LINE}"
+            PROMETHEUS_OUTPUT_VALID="${PROMETHEUS_OUTPUT_VALID}
+${PROMETHEUS_LINE}"
         else
             PROMETHEUS_OUTPUT_VALID="${PROMETHEUS_LINE}"
         fi
@@ -1237,7 +1250,8 @@ add_prometheus_days_output_line() {
     if [ -n "${PROMETHEUS}" ]; then
 
         if [ -n "${PROMETHEUS_OUTPUT_DAYS}" ]; then
-            PROMETHEUS_OUTPUT_DAYS="${PROMETHEUS_OUTPUT_DAYS}\\n${PROMETHEUS_LINE}"
+            PROMETHEUS_OUTPUT_DAYS="${PROMETHEUS_OUTPUT_DAYS}
+${PROMETHEUS_LINE}"
         else
             PROMETHEUS_OUTPUT_DAYS="${PROMETHEUS_LINE}"
         fi
@@ -1252,7 +1266,7 @@ prometheus_output() {
     if [ -n "${PROMETHEUS_OUTPUT_STATUS}" ]; then
         echo "# HELP cert_valid   If cert is ok (0), warning (1) or critical (2)"
         echo "# TYPE cert_valid gauge"
-        printf '%b\n' "${PROMETHEUS_OUTPUT_STATUS}"
+        printf '%s\n' "${PROMETHEUS_OUTPUT_STATUS}"
         NL=1
     fi
 
@@ -1262,7 +1276,7 @@ prometheus_output() {
         fi
         echo "# HELP cert_valid_chain_elem  If chain element is ok (0), warning (1) or critical (2)"
         echo "# TYPE cert_valid_chain_elem gauge"
-        printf '%b\n' "${PROMETHEUS_OUTPUT_VALID}"
+        printf '%s\n' "${PROMETHEUS_OUTPUT_VALID}"
         NL=1
     fi
 
@@ -1272,7 +1286,12 @@ prometheus_output() {
         fi
         echo "# HELP cert_days_chain_elem Days until chain element expires"
         echo "# TYPE cert_days_chain_elem gauge"
-        printf '%b\n' "${PROMETHEUS_OUTPUT_DAYS}"
+        printf '%s\n' "${PROMETHEUS_OUTPUT_DAYS}"
+    fi
+    if [ -n "${PROMETHEUS_OUTPUT_PERCENT}" ]; then
+        echo "# HELP cert_lifetime_percent_chain_elem Percentage of lifetime remaining per chain element"
+        echo "# TYPE cert_lifetime_percent_chain_elem gauge"
+        printf '%s\n' "${PROMETHEUS_OUTPUT_PERCENT}"
     fi
 }
 
@@ -1327,7 +1346,7 @@ critical() {
         else
 
             if [ -n "${CN}" ]; then
-                add_prometheus_status_output_line "cert_valid{cn=\"${CN}\"} 2"
+                add_prometheus_status_output_line "cert_valid{cn=\"$(prometheus_label "${CN}")\"} 2"
             else
                 add_prometheus_status_output_line "cert_valid 2"
             fi
@@ -1428,7 +1447,7 @@ warning() {
         else
 
             if [ -n "${CN}" ]; then
-                add_prometheus_status_output_line "cert_valid{cn=\"${CN}\"} 1"
+                add_prometheus_status_output_line "cert_valid{cn=\"$(prometheus_label "${CN}")\"} 1"
             else
                 add_prometheus_status_output_line "cert_valid 1"
             fi
@@ -2527,34 +2546,25 @@ checkend() {
 
     debuglog "${OPENSSL} x509 -in /dev/stdin -noout -checkend ${2}"
 
-    if [ -n "${CHECKEND_BUGGY}" ]; then
-
-        debuglog "Checking validity parsing the output of x509 -checkend (buggy)"
-
-        #   we fall back to parse the text output
-        if echo "${1}" |
-            ${OPENSSL} x509 -in /dev/stdin -noout -checkend "${2}" |
-            grep -q 'Certificate will not expire'; then
-            debuglog "  Certificate will not expire"
-            return 0
-        else
-            debuglog "  Certificate will expire"
-            return 1
-        fi
-
-    else
-
-        debuglog "Checking validity with x509 -checkend"
-
-        if echo "${1}" | ${OPENSSL} x509 -in /dev/stdin -noout -checkend "${2}" >/dev/null; then
-            debuglog "  RES=0"
-            return 0
-        else
-            debuglog "  RES=1"
-            return 1
-        fi
-
+    # Some OpenSSL versions return success even for expiring certificates.
+    # A failed invocation without an expiry verdict is a check error.
+    checkend_status=0
+    checkend_output=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -in /dev/stdin -noout -checkend "$2" 2>&1) || checkend_status=$?
+    if [ "${checkend_status}" -eq 0 ] && [ -z "${CHECKEND_BUGGY}" ]; then
+        return 0
     fi
+    case "${checkend_output}" in
+    *"Certificate will expire"*) return 1 ;;
+    *"Certificate will not expire"*) return 0 ;;
+    '')
+        # LibreSSL 3.3 reports expiration by exit status alone.
+        if [ "${checkend_status}" -eq 1 ] && "${OPENSSL}" version | "${GREP_BIN}" -q '^LibreSSL'; then
+            return 1
+        fi
+        ;;
+    *) ;;
+    esac
+    unknown "OpenSSL could not check expiration for certificate element ${el_number} (exit ${checkend_status})"
 
 }
 
@@ -2581,6 +2591,9 @@ check_cert_end_date() {
     ELEM_END_DATE="$(extract_cert_attribute 'enddate' "$1")"
     debuglog "Validity date on cert element ${el_number} (${element_cn}) is ${ELEM_END_DATE}"
 
+    if [ -z "${ELEM_END_DATE}" ]; then
+        unknown "Missing expiration date for certificate element ${el_number}"
+    fi
     hours_until "${ELEM_END_DATE}"
 
     debuglog "HOURS_UNTIL=${HOURS_UNTIL}"
@@ -2589,17 +2602,20 @@ check_cert_end_date() {
     ELEM_SECONDS_VALID=$((DATE_SECONDS - now))
     ELEM_DAYS_VALID=$(compute "${ELEM_SECONDS_VALID}/86400")
 
-    add_prometheus_days_output_line "cert_days_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} ${ELEM_DAYS_VALID}"
+    if [ -n "${PROMETHEUS}" ]; then
+        PROM_CN=$(prometheus_label "${CN}")
+    fi
+    add_prometheus_days_output_line "cert_days_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} ${ELEM_DAYS_VALID}"
 
     debuglog "  valid for ${ELEM_DAYS_VALID} days"
 
-    if [ -z "${EARLIEST_VALIDITY_HOURS}" ] || compare "${HOURS_UNTIL}" "<" "${EARLIEST_VALIDITY_HOURS}"; then
-        EARLIEST_VALIDITY_HOURS="${HOURS_UNTIL}"
+    if [ -z "${EARLIEST_VALIDITY_SECONDS}" ] || [ "${DATE_SECONDS}" -lt "${EARLIEST_VALIDITY_SECONDS}" ]; then
+        EARLIEST_VALIDITY_SECONDS="${DATE_SECONDS}"
         EARLIEST_VALIDITY_DATE="${ELEM_END_DATE}"
         EARLIEST_VALIDITY_ELEMENT="${el_number}"
         DAYS_VALID="${ELEM_DAYS_VALID}"
         replace_current_message='yes'
-        debuglog "    EARLIEST_VALIDITY_HOURS=${EARLIEST_VALIDITY_HOURS}"
+        debuglog "    EARLIEST_VALIDITY_SECONDS=${EARLIEST_VALIDITY_SECONDS}"
         debuglog "    DAYS_VALID=${DAYS_VALID}"
     fi
 
@@ -2608,40 +2624,67 @@ check_cert_end_date() {
     ELEM_WARNING_SECONDS=${WARNING_SECONDS}
     ELEM_CRITICAL_SECONDS=${CRITICAL_SECONDS}
 
-    case "${WARNING_DAYS}:${CRITICAL_DAYS}" in
-    *%*)
+    # Select by original position even when earlier elements were skipped.
+    if [ "${el_number}" -gt 1 ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
+        if [ -n "${WARNING_CHAIN_DAYS}" ]; then
+            ELEM_WARNING_DAYS=${WARNING_CHAIN_DAYS}
+            ELEM_WARNING_SECONDS=${WARNING_CHAIN_SECONDS}
+        fi
+        if [ -n "${CRITICAL_CHAIN_DAYS}" ]; then
+            ELEM_CRITICAL_DAYS=${CRITICAL_CHAIN_DAYS}
+            ELEM_CRITICAL_SECONDS=${CRITICAL_CHAIN_SECONDS}
+        fi
+    fi
+
+    # Read the start date only when needed, once per selected certificate.
+    case "${ELEM_WARNING_DAYS}:${ELEM_CRITICAL_DAYS}:${LIFETIME_PERCENTAGE}" in
+    *%* | *:1)
         ELEM_END_SECONDS=${DATE_SECONDS}
         ELEM_END_HOURS=${HOURS_UNTIL}
         ELEM_START_DATE=$(extract_cert_attribute 'startdate' "$1")
+        if [ -z "${ELEM_START_DATE}" ]; then
+            unknown "Missing start date for certificate element ${el_number}"
+        fi
         hours_until "${ELEM_START_DATE}"
         ELEM_LIFETIME_SECONDS=$((ELEM_END_SECONDS - DATE_SECONDS))
-        # Restore the remaining hours used to compare chain elements.
         HOURS_UNTIL=${ELEM_END_HOURS}
+        DATE_SECONDS=${ELEM_END_SECONDS}
         if [ "${ELEM_LIFETIME_SECONDS}" -le 0 ]; then
-            unknown "Cannot compute percentage thresholds: invalid certificate lifetime"
+            unknown "Invalid lifetime for certificate element ${el_number}"
         fi
-        case "${WARNING_DAYS}" in
+        case "${ELEM_WARNING_DAYS}" in
         *%)
-            ELEM_WARNING_SECONDS=$(compute "${ELEM_LIFETIME_SECONDS} * ${WARNING_DAYS%\%} / 100" 0)
+            ELEM_WARNING_SECONDS=$(compute "${ELEM_LIFETIME_SECONDS} * ${ELEM_WARNING_DAYS%\%} / 100" 0)
             ELEM_WARNING_DAYS=$(compute "${ELEM_WARNING_SECONDS}/86400" 8)
             ;;
         *) ;;
         esac
-        case "${CRITICAL_DAYS}" in
+        case "${ELEM_CRITICAL_DAYS}" in
         *%)
-            ELEM_CRITICAL_SECONDS=$(compute "${ELEM_LIFETIME_SECONDS} * ${CRITICAL_DAYS%\%} / 100" 0)
+            ELEM_CRITICAL_SECONDS=$(compute "${ELEM_LIFETIME_SECONDS} * ${ELEM_CRITICAL_DAYS%\%} / 100" 0)
             ELEM_CRITICAL_DAYS=$(compute "${ELEM_CRITICAL_SECONDS}/86400" 8)
             ;;
         *) ;;
         esac
-        if compare "${ELEM_WARNING_SECONDS}" '<' "${ELEM_CRITICAL_SECONDS}"; then
-            unknown "--warning (${WARNING_DAYS}) is less than --critical (${CRITICAL_DAYS}) for certificate element ${el_number}"
-        fi
         ;;
     *) ;;
     esac
 
+    if [ "${ELEM_WARNING_SECONDS}" -lt "${ELEM_CRITICAL_SECONDS}" ]; then
+        unknown "Warning threshold (${ELEM_WARNING_DAYS} days) is less than critical (${ELEM_CRITICAL_DAYS} days) for certificate element ${el_number}"
+    fi
+
     add_performance_data "days_chain_elem${el_number}=${ELEM_DAYS_VALID};${ELEM_WARNING_DAYS};${ELEM_CRITICAL_DAYS};;"
+    if [ -n "${LIFETIME_PERCENTAGE}" ]; then
+        # Clamp outside the validity interval. Display rounding never affects alerts.
+        lifetime_percent=$(LC_ALL=C awk -v left="${ELEM_SECONDS_VALID}" -v total="${ELEM_LIFETIME_SECONDS}" \
+            'BEGIN {printf "%.2f", (left <= 0 ? 0 : (left >= total ? 100 : 100 * left / total))}') || unknown "Cannot calculate remaining lifetime"
+        add_performance_data "lifetime_chain_elem${el_number}=${lifetime_percent}%"
+        if [ -n "${PROMETHEUS}" ]; then
+            PROMETHEUS_OUTPUT_PERCENT="${PROMETHEUS_OUTPUT_PERCENT}${PROMETHEUS_OUTPUT_PERCENT:+
+}cert_lifetime_percent_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} ${lifetime_percent}"
+        fi
+    fi
 
     if [ "${OPENSSL_COMMAND}" = "x509" ]; then
 
@@ -2669,7 +2712,7 @@ ${CN_EXPIRED_TMP}"
             if [ -z "${CN}" ]; then
                 CN='unavailable'
             fi
-            add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 2"
+            add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
             return 2
         fi
 
@@ -2689,7 +2732,7 @@ ${CN_EXPIRED_TMP}"
                 if [ -z "${CN}" ]; then
                     CN='unavailable'
                 fi
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 2"
+                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
                 return 2
             fi
 
@@ -2699,7 +2742,6 @@ ${CN_EXPIRED_TMP}"
 
             debuglog "executing: ${OPENSSL} x509 -in /dev/stdin -noout -checkend ${ELEM_WARNING_SECONDS} on cert element ${el_number}"
 
-            #            if ! echo "${1}" | ${OPENSSL} x509 -in /dev/stdin -noout -checkend "${ELEM_WARNING_SECONDS}" >/dev/null; then
             if ! checkend "${1}" "${ELEM_WARNING_SECONDS}"; then
                 debuglog "WARNING: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
                 CN_EXPIRED_TMP="${element_cn}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
@@ -2712,7 +2754,7 @@ ${CN_EXPIRED_TMP}"
                 if [ -z "${CN}" ]; then
                     CN='unavailable'
                 fi
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 1"
+                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 1"
                 return 1
             fi
 
@@ -2724,7 +2766,7 @@ ${CN_EXPIRED_TMP}"
             if compare "${ELEM_SECONDS_VALID}" '>' "$(days_to_seconds "${NOT_VALID_LONGER_THAN}")"; then
                 debuglog "Certificate expires in ${ELEM_DAYS_VALID} days which is more than ${NOT_VALID_LONGER_THAN} days"
                 prepend_critical_message "Certificate expires in ${ELEM_DAYS_VALID} days which is more than ${NOT_VALID_LONGER_THAN} days" "${replace_current_message}"
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 2"
+                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
                 return 2
             fi
         fi
@@ -2736,7 +2778,7 @@ ${CN_EXPIRED_TMP}"
         # We always check expired certificates
         if compare "${ELEM_SECONDS_VALID}" '<' 1; then
             prepend_critical_message "${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) is expired (was valid until ${ELEM_END_DATE})" "${replace_current_message}"
-            add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 2"
+            add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
             return 2
         fi
 
@@ -2747,7 +2789,7 @@ ${CN_EXPIRED_TMP}"
                 if [ -z "${CN}" ]; then
                     CN='unavailable'
                 fi
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 2"
+                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
                 return 2
             fi
 
@@ -2760,7 +2802,7 @@ ${CN_EXPIRED_TMP}"
                 if [ -z "${CN}" ]; then
                     CN='unavailable'
                 fi
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 1"
+                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 1"
                 return 1
             fi
 
@@ -2783,7 +2825,7 @@ ${element_cn}"
     fi
 
     verboselog "Certificate element ${el_number} (${element_cn}) is valid for ${ELEM_DAYS_VALID} days"
-    add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${CN}\", element=\"${el_number}\"} 0"
+    add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 0"
 
 }
 
@@ -3607,6 +3649,10 @@ parse_command_line_options() {
         -h | --help | -\?)
             usage
             ;;
+        --lifetime-percentage)
+            LIFETIME_PERCENTAGE=1
+            shift
+            ;;
         --last-element-only)
             LAST_ELEMENT_ONLY=1
             shift
@@ -3932,6 +3978,14 @@ parse_command_line_options() {
         ########################################
         # Options with one argument
 
+        --critical-chain)
+            check_option "${CRITICAL_CHAIN_DAYS}" '--critical-chain'
+            check_option_argument '--critical-chain' "$2"
+            check_numeric_argument "$2" "--critical-chain: expected days or a percentage between 0% and 100%"
+            CRITICAL_CHAIN_DAYS=$2
+            CRITICAL_CHAIN_SECONDS=$(days_to_seconds "$2")
+            shift 2
+            ;;
         -c | --critical)
             # CRITICAL_DAYS has a default
             check_option "${CRITICAL_SPECIFIED}" '-c,--critical'
@@ -4410,6 +4464,14 @@ $2"
             HTTP_USER_AGENT="$2"
             shift 2
             ;;
+        --warning-chain)
+            check_option "${WARNING_CHAIN_DAYS}" '--warning-chain'
+            check_option_argument '--warning-chain' "$2"
+            check_numeric_argument "$2" "--warning-chain: expected days or a percentage between 0% and 100%"
+            WARNING_CHAIN_DAYS=$2
+            WARNING_CHAIN_SECONDS=$(days_to_seconds "$2")
+            shift 2
+            ;;
         -w | --warning)
             # WARNING_DAYS has a default
             check_option "${WARNING_SPECIFIED}" '--warning'
@@ -4757,6 +4819,7 @@ main() {
     ALL_ADDRESSES=""
     ALTNAMES=1                     # enabled by default
     NAMES_TO_BE_CHECKED="__HOST__" # enabled by default
+    CRITICAL_CHAIN_DAYS=""
     CRITICAL_DAYS=15
     CRITICAL_SECONDS=$(days_to_seconds "${CRITICAL_DAYS}")
     CRL=1
@@ -4794,6 +4857,8 @@ main() {
     PROMETHEUS_OUTPUT_STATUS=""
     PROMETHEUS_OUTPUT_VALID=""
     PROMETHEUS_OUTPUT_DAYS=""
+    PROMETHEUS_OUTPUT_PERCENT=""
+    LIFETIME_PERCENTAGE=""
     PROXY=""
     REQUIRE_OCSP_STAPLING=""
     REQUIRE_SAN=1
@@ -4803,6 +4868,7 @@ main() {
     SNI=""
     VERIFY_LEVEL=""
     VERBOSE="0"
+    WARNING_CHAIN_DAYS=""
     WARNING_DAYS=20
     WARNING_SECONDS=$(days_to_seconds "${WARNING_DAYS}")
     XMPPHOST=""
@@ -5701,6 +5767,11 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         fi
 
     fi
+
+    case "${WARNING_CHAIN_DAYS}:${CRITICAL_CHAIN_DAYS}" in
+    *.*) SCALE=${SCALE:-2} ;;
+    *) ;;
+    esac
 
     if [ -z "${SCALE}" ]; then
         # --precision not specified and no floating point critical or warnings --> integer computations
@@ -7931,7 +8002,7 @@ ${WARNING}"
 
         else
 
-            add_prometheus_status_output_line "cert_valid{cn=\"${CN}\"} 0"
+            add_prometheus_status_output_line "cert_valid{cn=\"$(prometheus_label "${CN}")\"} 0"
             prometheus_output
 
         fi

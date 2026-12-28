@@ -43,6 +43,8 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 15
+      --critical-chain value       Critical threshold for chain elements
+                                   after the leaf. Defaults to --critical.
       --check-chain                Warn on an unnecessary root certificate.
                                    Conflicting duplicates remain critical.
       --check-ciphers grade        Check the offered ciphers
@@ -180,6 +182,8 @@ Options:
                                    https://www.ssllabs.com/about/terms.html)
       --last-element-only          Check only the last certificate in the
                                    delivered chain
+      --lifetime-percentage        Report remaining lifetime percentages
+                                   in performance data and Prometheus.
       --long-output list           Append the specified comma separated (no
                                    spaces) list of attributes to the plugin
                                    output on additional lines
@@ -310,6 +314,8 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 20
+      --warning-chain value        Warning threshold for chain elements
+                                   after the leaf. Defaults to --warning.
       --xmpphost name              Specify the host for the 'to' attribute
                                    of the stream element
    -4                              Force IPv4
@@ -370,6 +376,38 @@ Deprecated options:
 
 Report bugs to https://github.com/matteocorti/check_ssl_cert/issues
 ```
+
+## Expiration thresholds
+
+To warn when a server certificate has 25% of its lifetime left and go
+critical at 10%, while checking the rest of the chain at 30 and 15 days, run
+
+```sh
+check_ssl_cert -H example.com --warning 25% --critical 10% \
+    --warning-chain 30 --critical-chain 15 --lifetime-percentage
+```
+
+The first certificate uses `--warning` and `--critical`. Every later certificate
+inherits each threshold independently unless you specify the corresponding
+chain option. Each threshold accepts whole or fractional days or a percentage
+of the individual certificate's lifetime. The plugin returns `UNKNOWN` if
+the effective warning threshold is lower than the critical threshold.
+
+Chain positions keep their original numbers with `--skip-element` and
+`--last-element-only`. A single certificate and a CRL use the standard
+thresholds. Chain overrides leave trust and revocation checks unchanged.
+
+For example, a cross-signed CA with 396 days left out of 2,779 has 14.25%
+remaining. The default inheritance would trigger the 25% warning. With the
+options above, the CA first triggers a warning at 30 days.
+
+### Remaining lifetime metrics
+
+Add `--lifetime-percentage` to report `lifetime_chain_elem3=14.25%` alongside
+the existing day metrics. With `--prometheus` the corresponding gauge is
+`cert_lifetime_percent_chain_elem{cn="example.com", element="3"} 14.25`.
+The value is bounded between 0 and 100 and rounded to two decimal places.
+Alert decisions use seconds. Omitting the flag keeps the existing metric set.
 
 ## Configuration
 

@@ -1,5 +1,9 @@
 # News
 
+* 2026-12-28 Version 2.108.0
+  * Added `--warning-chain` and `--critical-chain` to set independent expiration thresholds for certificates after the leaf (#595).
+  * Added `--lifetime-percentage` for optional per-certificate performance data and Prometheus gauges.
+  * Select the earliest expiry using seconds, escape Prometheus labels and report failed OpenSSL expiration checks as `UNKNOWN`.
 * 2026-12-28 Version 2.107.3
   * Fixed exact matching of skipped chain positions and certificate common names.
   * Corrected CRL expiration near the update time and checked `--not-valid-longer-than` separately for each certificate.

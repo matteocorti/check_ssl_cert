@@ -1470,6 +1470,65 @@ testTDSWithoutMemoryBIO() {
     assertEquals "TDS fallback must retrieve the server certificate" 0 "$?"
 }
 
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testCheckendFailure() (
+    CHECKEND_BUGGY_CHECKED=1
+    unknown() { exit 3; }
+    (checkend "$(cat corti.li.pem)" 0)
+    assertEquals 'expired certificate' 1 $? || exit 1
+    OPENSSL=false
+    (checkend 'invalid input' 0)
+    assertEquals 'execution failure is UNKNOWN' 3 $? || exit 1
+)
+
+testChainThresholds() {
+    createTestChain rsa rsa rsa
+    set -- -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct --ignore-ocsp --ignore-crl
+    output=$("${SCRIPT}" "$@" --warning 25% --critical 10% --warning-chain 30 --critical-chain 15)
+    assertEquals "mixed thresholds: ${output}" "${NAGIOS_OK}" "$?"
+    assertContains "leaf percentages" "${output}" ';22.50000000;9.00000000;;'
+    assertContains "chain days" "${output}" ';30;15;;'
+    assertNotContains "metrics opt-in" "${output}" 'lifetime_chain_elem'
+
+    output=$("${SCRIPT}" "$@" --warning-chain 100 --critical 10% --skip-element 2)
+    assertEquals "root warning: ${output}" "${NAGIOS_WARNING}" "$?"
+    assertContains "inherited critical" "${output}" ';100;9.00000000;;'
+    assertContains "original index" "${output}" 'element 3 (test-root)'
+    assertNotContains "skipped intermediate" "${output}" 'days_chain_elem2'
+
+    output=$("${SCRIPT}" "$@" --last-element-only --critical-chain 100 --warning 101)
+    assertEquals "inherited warning: ${output}" "${NAGIOS_CRITICAL}" "$?"
+    assertContains "last element thresholds" "${output}" ';101;100;;'
+
+    output=$("${SCRIPT}" "$@" --first-element-only --warning-chain 100 --critical-chain 100)
+    assertEquals "no override for leaf: ${output}" "${NAGIOS_OK}" "$?"
+    output=$("${SCRIPT}" "$@" --warning-chain 10% --critical-chain 15)
+    assertEquals "inverted mixed chain thresholds: ${output}" "${NAGIOS_UNKNOWN}" "$?"
+    assertContains "identify invalid element" "${output}" 'element 2'
+    output=$("${SCRIPT}" "$@" --warning-chain 25% --critical-chain 10% --element 2)
+    assertEquals "percentage chain: ${output}" "${NAGIOS_OK}" "$?"
+    assertContains "chain percentages" "${output}" ';22.50000000;9.00000000;;'
+}
+
+testLifetimePercentage() {
+    createTestChain rsa rsa rsa
+    set -- -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct --ignore-ocsp --ignore-crl --lifetime-percentage --skip-element 2
+    output=$("${SCRIPT}" "$@")
+    assertEquals "percentage data: ${output}" "${NAGIOS_OK}" "$?"
+    assertContains "leaf lifetime" "${output}" 'lifetime_chain_elem1=100.00%'
+    assertContains "root lifetime" "${output}" 'lifetime_chain_elem3=100.00%'
+    assertNotContains "skipped element" "${output}" 'lifetime_chain_elem2'
+    output=$("${SCRIPT}" "$@" --no-perf)
+    assertNotContains "performance disabled" "${output}" 'lifetime_chain_elem'
+    output=$("${SCRIPT}" "$@" --prometheus --warning-chain 100)
+    assertEquals "warning metrics: ${output}" "${NAGIOS_WARNING}" "$?"
+    assertContains "metric type" "${output}" '# TYPE cert_lifetime_percent_chain_elem gauge'
+    assertContains "root metric" "${output}" 'cert_lifetime_percent_chain_elem{cn="localhost", element="3"} 100.00'
+    assertNotContains "skipped metric" "${output}" 'element="2"'
+    assertEquals 'label escaping' 'a\"b\\c\nd' "$(prometheus_label 'a"b\c
+d')"
+}
+
 testLastElementOnly() {
     createTestChain rsa rsa rsa
     # Reissue the leaf with a shorter lifetime than either CA.
@@ -1687,6 +1746,32 @@ testPercentageThresholds() (
         done
     done
 
+    # Discussion #595: a cross-sign with 396 of 2779 days remaining.
+    OPENSSL_COMMAND=x509
+    lifetime_days=2779
+    remaining_days=396
+    WARNING_DAYS=25%
+    CRITICAL_DAYS=10%
+    LIFETIME_PERCENTAGE=1
+    PERFORMANCE_DATA=''
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'original chain policy' 1 $? || exit 1
+    assertContains 'remaining lifetime' "${PERFORMANCE_DATA}" 'lifetime_chain_elem3=14.25%' || exit 1
+    WARNING_CHAIN_DAYS=30
+    WARNING_CHAIN_SECONDS=$(days_to_seconds 30)
+    CRITICAL_CHAIN_DAYS=15
+    CRITICAL_CHAIN_SECONDS=$(days_to_seconds 15)
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'chain-specific policy' 0 $? || exit 1
+    remaining_days=10
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'chain still monitored' 2 $? || exit 1
+    remaining_days=-1
+    PERFORMANCE_DATA=''
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'expired cross-sign' 2 $? || exit 1
+    assertContains 'expired lifetime' "${PERFORMANCE_DATA}" 'lifetime_chain_elem3=0.00%' || exit 1
+
     for scenario in '100 10% 20' '200 20 15%'; do
         # shellcheck disable=SC2086
         set -- ${scenario}
@@ -1755,7 +1840,7 @@ EOF
 testPercentageThresholdsInvalidInput() (
     unset UNIT_TEST
     for threshold in '100.1%' '101%' '-1%' '10%%' '%' 'ten%'; do
-        for option in --warning --critical; do
+        for option in --warning --critical --warning-chain --critical-chain; do
             ${SCRIPT} -H localhost "${option}" "${threshold}"
             assertEquals "invalid threshold: ${option} ${threshold}" 3 $? || exit 1
         done
