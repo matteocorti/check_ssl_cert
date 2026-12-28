@@ -1001,6 +1001,25 @@ testRequireNoTlsWithoutNmap() {
 
 }
 
+testCheckCiphersWithoutNmap() {
+
+    # --assume-online disables nmap (see testRequireNoTlsWithoutNmap). Without
+    # --nmap-with-proxy a configured proxy gives a different error.
+    for OPTION in '--check-ciphers A' '--check-ciphers-warnings'; do
+        # shellcheck disable=SC2086
+        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct ${OPTION} 2>&1)
+        EXIT_CODE=$?
+        assertEquals "${OPTION} without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
+        assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
+    done
+
+    # --all-local was not a request for the ciphers checks in particular
+    # shellcheck disable=SC2086
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --all-local 2>&1)
+    assertNotContains "--all-local must work without nmap" "${OUTPUT}" "require nmap"
+
+}
+
 testDANE() {
 
     # the TLSA records must be passed to OpenSSL as single arguments
