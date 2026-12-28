@@ -477,8 +477,7 @@ testMissingArgument2() {
 
 testGroupedVariables() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com -vvv --ignore-exp
-    # >/dev/null 2>&1
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com -vvv --ignore-exp --ignore-ocsp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1183,7 +1182,7 @@ testDANE() {
 testFloatingPointThresholds() {
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H google.com --warning 2.5 --critical 1.5
+    ${SCRIPT} ${TEST_DEBUG} -H google.com --warning 2.5 --critical 1.5 --ignore-ocsp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 

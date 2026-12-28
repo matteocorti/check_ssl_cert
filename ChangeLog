@@ -1,5 +1,9 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh (testGroupedVariables, testFloatingPointThresholds):
+        Avoid depending on Google's OCSP responder when testing grouped
+        options and fractional thresholds through a proxy.
+
         * .github/workflows/unit_tests_with_proxy.yml, .github/workflows/unit_tests.yml:
         Share the OS, shell, TLS and RPM matrices between unit test workflows.
         Forward the runner's loopback proxy to BSD, Solaris and OmniOS guests.
