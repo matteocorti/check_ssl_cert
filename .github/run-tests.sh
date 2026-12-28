@@ -5,6 +5,15 @@ case "${1:-unit}" in
     integration) suite=./integration_tests.sh ;;
     *) echo "Unknown test suite: $1" >&2; exit 1 ;;
 esac
+if [ "${2:-false}" = true ]; then
+    # Check from inside the test environment, including VM port forwarding.
+    export http_proxy=127.0.0.1:8888
+    curl --noproxy '' -fsS --max-time 5 http://tinyproxy.stats/ >/dev/null || {
+        echo "The test proxy is unreachable at $http_proxy" >&2
+        exit 1
+    }
+    echo "Verified test proxy at $http_proxy"
+fi
 uname -a
 openssl version
 export LC_ALL=C SHUNIT2="$PWD/ci-shunit2/shunit2"

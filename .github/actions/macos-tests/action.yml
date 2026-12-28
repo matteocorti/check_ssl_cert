@@ -17,18 +17,10 @@ runs:
         ref: 080159b303537888c5d41910b4d47a5002638e30 # v2.1.8
         path: ci-shunit2
         persist-credentials: false
-    - name: Build Tinyproxy for proxy tests
+    - name: Start loopback proxy
       if: inputs.proxy == 'true'
       shell: bash
-      run: |
-        export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-        cd "$RUNNER_TEMP" || exit 1
-        curl -fsSL --retry 3 https://github.com/tinyproxy/tinyproxy/releases/download/1.11.3/tinyproxy-1.11.3.tar.gz -o tinyproxy.tar.gz
-        echo '9bcf46db1a2375ff3e3d27a41982f1efec4706cce8899ff9f33323a8218f7592  tinyproxy.tar.gz' | shasum -a 256 -c -
-        tar xzf tinyproxy.tar.gz
-        cd tinyproxy-1.11.3 || exit 1
-        ./configure --disable-manpage_support --disable-regexcheck
-        make -C src -j 3
+      run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh .github/start-proxy.sh
     - name: Run tests with macOS system tools
       shell: bash
       env:
@@ -37,17 +29,8 @@ runs:
       run: |
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
         chmod +x ci-shunit2/shunit2
-        if [[ "$USE_PROXY" == true ]]; then
-          "$RUNNER_TEMP/tinyproxy-1.11.3/src/tinyproxy" -d -c "$PWD/test/tinyproxy.conf" &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for _ in {1..50}; do
-            kill -0 "$pid"
-            if nc -z 127.0.0.1 8888; then break; fi
-            sleep 0.1
-          done
-          nc -z 127.0.0.1 8888
-          kill -0 "$pid"
-          export http_proxy=127.0.0.1:8888
-        fi
-        /bin/sh .github/run-tests.sh "$SUITE"
+        /bin/sh .github/run-tests.sh "$SUITE" "$USE_PROXY"
+    - name: Stop loopback proxy
+      if: always() && inputs.proxy == 'true' && env.TEST_PROXY_PID
+      shell: bash
+      run: kill "$TEST_PROXY_PID" 2>/dev/null || true

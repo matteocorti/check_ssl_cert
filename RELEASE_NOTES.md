@@ -1,3 +1,10 @@
+## Unreleased
+
+The proxy workflow now runs unit tests across the same 14 operating system
+targets, six shell configurations and four TLS builds as the regular workflow.
+Each test job verifies access to Tinyproxy before running the suite.
+The two Fedora RPM builds remain separate packaging checks.
+
 ## 2.111.0
 
 ### Independent revocation limits (#596)

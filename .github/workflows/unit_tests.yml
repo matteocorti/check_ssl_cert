@@ -15,6 +15,11 @@ on:
   # Run tests for any PRs
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      proxy:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +34,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [FreeBSD, OpenBSD, NetBSD, DragonFly BSD, Solaris, OmniOS, Rocky Linux, openSUSE, Arch Linux]
+        include:
+          - os: FreeBSD
+            vm: freebsd
+          - os: OpenBSD
+            vm: openbsd
+          - os: NetBSD
+            vm: netbsd
+          - os: DragonFly BSD
+            vm: dragonflybsd
+          - os: Solaris
+            vm: solaris
+          - os: OmniOS
+            vm: omnios
+          - os: Rocky Linux
+          - os: openSUSE
+          - os: Arch Linux
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,33 +71,38 @@ jobs:
           chmod +x ci-shunit2/shunit2
           cp .github/run-tests.sh ci-unit.sh
 
+      - &start-proxy
+        name: Start loopback proxy
+        if: inputs.proxy
+        run: /bin/sh .github/start-proxy.sh
+
       - name: Test on FreeBSD
         if: matrix.os == 'FreeBSD'
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           prepare: pkg install -y curl nmap p5-TimeDate bind-tools ca_root_nss
-          run: /bin/sh ci-unit.sh
+          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
 
       - name: Test on OpenBSD
         if: matrix.os == 'OpenBSD'
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
           prepare: pkg_add curl nmap p5-TimeDate
-          run: /bin/sh ci-unit.sh
+          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
 
       - name: Test on NetBSD
         if: matrix.os == 'NetBSD'
         uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
           prepare: /usr/sbin/pkg_add -u curl nmap p5-TimeDate mozilla-rootcerts-openssl
-          run: /bin/sh ci-unit.sh
+          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
 
       - name: Test on DragonFly BSD
         if: matrix.os == 'DragonFly BSD'
         uses: vmactions/dragonflybsd-vm@84881684c8771163f1dd37820a358aa3cd8bc2f2 # v1.3.5
         with:
           prepare: pkg install -y python3 curl nmap p5-TimeDate bind-tools ca_root_nss
-          run: /bin/sh ci-unit.sh
+          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
 
       - name: Test on Solaris 11.4
         if: matrix.os == 'Solaris'
@@ -85,10 +110,7 @@ jobs:
         with:
           release: "11.4"
           prepare: pkgutil -y -i curl nmap
-          run: |
-            # Prefer Solaris POSIX utilities and use OpenCSW for extra tools.
-            export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:$PATH"
-            /bin/sh ci-unit.sh
+          run: ${{ !inputs.proxy && 'PATH=/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:$PATH /bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
 
       - name: Test on OmniOS
         if: matrix.os == 'OmniOS'
@@ -97,30 +119,48 @@ jobs:
           prepare: |
             # IPS returns 4 when all requested packages are already installed.
             pkg install web/curl network/dns/bind file/gnu-coreutils library/security/openssl || [ "$?" -eq 4 ]
-          run: |
-            export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/usr/gnu/bin:$PATH"
-            /bin/sh ci-unit.sh
+          run: ${{ !inputs.proxy && 'PATH=/usr/xpg4/bin:/usr/bin:/usr/sbin:/usr/gnu/bin:$PATH /bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+
+      # VM Actions leaves an SSH alias and a synchronized workspace.
+      # Forward only the guest's loopback port for the duration of the suite.
+      - name: Run VM tests through the runner proxy
+        if: inputs.proxy && matrix.vm != ''
+        env:
+          VM: ${{ matrix.vm }}
+        run: |
+          ssh -o BatchMode=yes -o ExitOnForwardFailure=yes \
+            -R 127.0.0.1:8888:127.0.0.1:8888 "$VM" "cd '$GITHUB_WORKSPACE' && /bin/sh -s" <<'EOF'
+          case "$(uname -s)" in
+            SunOS) export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:/usr/gnu/bin:$PATH" ;;
+          esac
+          /bin/sh ci-unit.sh unit true
+          EOF
 
       - name: Test on Rocky Linux
         if: matrix.os == 'Rocky Linux'
         run: |
-          docker run --rm -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
+          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
             dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng findutils diffutils man-db
-            /bin/sh ci-unit.sh'
+            /bin/sh ci-unit.sh unit "$USE_PROXY"'
 
       - name: Test on openSUSE
         if: matrix.os == 'openSUSE'
         run: |
-          docker run --rm -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
+          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
             zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils diffutils gawk man
-            /bin/sh ci-unit.sh'
+            /bin/sh ci-unit.sh unit "$USE_PROXY"'
 
       - name: Test on Arch Linux
         if: matrix.os == 'Arch Linux'
         run: |
-          docker run --rm -v "$PWD:/src" -w /src archlinux:base /bin/sh -ec '
+          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src archlinux:base /bin/sh -ec '
             pacman -Syu --needed --noconfirm curl nmap perl perl-timedate openssl bind bc file inetutils procps-ng findutils diffutils gawk man-db
-            /bin/sh ci-unit.sh'
+            /bin/sh ci-unit.sh unit "$USE_PROXY"'
+
+      - &stop-proxy
+        name: Stop loopback proxy
+        if: always() && inputs.proxy && env.TEST_PROXY_PID
+        run: kill "$TEST_PROXY_PID" 2>/dev/null || true
 
   macos:
     name: Running unit tests on macos-26-intel
@@ -133,6 +173,7 @@ jobs:
       - uses: ./.github/actions/macos-tests
         with:
           suite: unit
+          proxy: ${{ inputs.proxy && 'true' || 'false' }}
 
   # Vary one component at a time. Shell jobs use Ubuntu's OpenSSL and
   # TLS jobs keep /bin/sh. Each job has its own checkout.
@@ -213,6 +254,7 @@ jobs:
             echo "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
             echo "SSL_CERT_DIR=/etc/ssl/certs"
           } >> "$GITHUB_ENV"
+      - *start-proxy
       - name: Run unit tests
         env:
           EXPECTED_TLS: ${{ matrix.archive && matrix.name || '' }}
@@ -221,7 +263,8 @@ jobs:
             test "$(command -v openssl)" = "$RUNNER_TEMP/tls/bin/openssl"
             [[ "$(openssl version)" == "$EXPECTED_TLS"* ]]
           fi
-          /bin/sh ci-unit.sh
+          /bin/sh ci-unit.sh unit "${{ inputs.proxy }}"
+      - *stop-proxy
 
   ##############################################################################
   # Linuxes
@@ -273,20 +316,25 @@ jobs:
       - name: Git clone repository
         uses: actions/checkout@v7
 
+      - *fetch-shunit
+      - *prepare-unit
+      - *start-proxy
       - name: Run the unit tests on ${{ matrix.display_name }}
         env:
           PRE: ${{ matrix.pre }}
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
+          docker run --network host -e USE_PROXY="${{ inputs.proxy }}" -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && perl -MDate::Parse -e 1 \
               && uname -a \
-              && make unit_tests \
+              && /bin/sh ci-unit.sh unit "$USE_PROXY" \
               && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
               && make dist \
               && sudo make install_bash_completion && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
               && if command -v shellcheck > /dev/null 2>&1  ; then shellcheck ./check_ssl_cert test/*.sh ; fi'
+
+      - *stop-proxy
 
   rpm:
     # The host should always be linux

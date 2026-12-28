@@ -605,6 +605,15 @@ To run the test suite you will need [shUnit2](https://github.com/kward/shunit2)
 
 Run ```make test``` to execute the whole test suite.
 
+For local proxy unit tests, install Tinyproxy and run `make unit_tests_with_proxy`
+with port 8888 available on loopback.
+
+To run only the proxy workflow on GitHub, use
+`gh workflow run unit_tests_with_proxy.yml --ref master`.
+It shares the regular unit test matrix across Linux, macOS, BSD, Solaris,
+OmniOS, shells and TLS libraries. Each test job checks access to Tinyproxy
+before starting. The two Fedora RPM jobs check packaging separately.
+
 To enable debugging output for the tests set the ```TEST_DEBUG``` environment variable to ```--debug```:
 
 ```text

@@ -1,5 +1,8 @@
 # News
 
+* Unreleased
+  * Proxy unit tests now cover the same systems, shells and TLS libraries as the regular unit tests.
+
 * 2026-12-28 Version 2.111.0
   * Added `--ocsp-element N` and `--crl-element N` to limit direct OCSP and CRL checks independently without restricting other chain checks (#596).
   * Fixed an OpenBSD ksh cleanup bug that could return OK after reporting a critical certificate error.
