@@ -210,6 +210,8 @@ cleanupTestSuite() {
 }
 
 oneTimeSetUp() {
+    # shellcheck source=test/assertions.sh
+    . ./assertions.sh
     TEST_SERVER_PID=""
     # constants
 
@@ -574,7 +576,8 @@ EOF
             # The CA may only support the other address family (#591).
             for url in "$@"; do
                 case "${url}" in
-                -4|-6) return 7 ;;
+                -4 | -6) return 7 ;;
+                *) : ;;
                 esac
             done
             [ "${scenario}" != offline ] || return 6
@@ -1586,7 +1589,9 @@ testExpirationArguments() (
         assertEquals "${args}" 3 $? || exit 1
         case "${result}" in
         *'only once'* | *'positive integer'*) ;;
-        *) fail "${result}"; exit 1 ;;
+        *)
+            fail "${result}"; exit 1
+            ;;
         esac
     done
 )
