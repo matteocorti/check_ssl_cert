@@ -1,5 +1,9 @@
 # News
 
+* Unreleased
+  * Fixed OpenSSL version, configuration directory and certificate issuer parsing on Solaris systems where `sed` lacks `-E`.
+  * Fixed a false missing-OpenSSL error in BSD unit tests and prevented portability jobs from passing when no tests run.
+
 * 2026-12-28 Version 2.110.1
   * Fixed false CRITICAL results for valid multi-day direct OCSP responses (#596). Added `--ocsp-max-age hours` for stricter freshness checks.
 * 2026-12-28 Version 2.110.0

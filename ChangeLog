@@ -1,5 +1,16 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert: Avoid sed -E on Solaris when parsing the
+        OpenSSL version, configuration directory and certificate issuers.
+        * test/unit_tests.sh (testDependencies): Compare the OpenSSL path
+        with an empty string to avoid a shUnit2 escaping error on BSD.
+        * .github/workflows/unit_tests.yml: Install Date::Parse from
+        distribution packages and verify that it loads. Install findutils
+        on openSUSE and Rocky Linux. Fail portability jobs if xargs is
+        missing or shUnit2 reports no tests or omits the test count.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert (strict_ocsp, ocsp_status_fresh): Respect
         nextUpdate and retain a 24-hour limit when absent (#596).
         Add --ocsp-max-age for stricter direct OCSP checks.

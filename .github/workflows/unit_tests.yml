@@ -87,7 +87,17 @@ jobs:
           openssl version
           export LC_ALL=C SHUNIT2="$PWD/ci-shunit2/shunit2"
           cd test
-          exec ./unit_tests.sh
+          command -v xargs >/dev/null || { echo "shUnit2 requires xargs" >&2; exit 1; }
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          status=0
+          SHUNIT_COLOR=none ./unit_tests.sh >"$log" 2>&1 || status=$?
+          cat "$log"
+          [ "$status" -eq 0 ] || exit "$status"
+          if ! grep -E '^Ran [1-9][0-9]* tests?[.]$' "$log" >/dev/null; then
+            echo "shUnit2 did not report a positive test count" >&2
+            exit 1
+          fi
           EOF
 
       - name: Test on FreeBSD
@@ -126,14 +136,14 @@ jobs:
         if: matrix.os == 'RockyLinux'
         run: |
           docker run --rm -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
-            dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng man-db
+            dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng findutils man-db
             /bin/sh ci-unit.sh'
 
       - name: Test on openSUSE
         if: matrix.os == 'openSUSE'
         run: |
           docker run --rm -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
-            zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps man
+            zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils man
             /bin/sh ci-unit.sh'
 
   ##############################################################################
@@ -156,26 +166,26 @@ jobs:
           - distro: 'debian:latest'
             pre: >-
               apt-get update &&
-              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl make bzip2 file openssl dnsutils shunit2 man bc bash-completion iproute2 default-jre
+              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc bash-completion iproute2 default-jre
 
           - distro: 'ubuntu:latest'
             pre: >-
               apt-get update &&
-              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl make bzip2 file openssl dnsutils shunit2 man bc net-tools bash-completion default-jre
+              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc net-tools bash-completion default-jre
 
           - distro: 'alpine:latest'
             pre: >-
               apk update &&
               apk upgrade &&
               apk add -U bash &&
-              apk add nmap shellcheck curl sudo perl make wget bzip2 file openssl bind-tools git shunit2 mandoc bc bash-completion openjdk11
+              apk add nmap shellcheck curl sudo perl perl-timedate make wget bzip2 file openssl bind-tools git shunit2 mandoc bc bash-completion openjdk11
 
 
           - distro: 'fedora:latest'
             pre: >-
               dnf upgrade -y &&
               dnf install -y hostname &&
-              dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils git shunit2 man bc net-tools bash-completion java-latest-openjdk
+              dnf install -y nmap ShellCheck curl sudo perl perl-TimeDate make bzip2 file openssl bind-utils git shunit2 man bc net-tools bash-completion java-latest-openjdk
 
     steps:
 
@@ -189,8 +199,7 @@ jobs:
           printf '%s\n' "$PRE" > ./prep-cmd.sh
           docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }} \
               /bin/sh -c 'sh ./prep-cmd.sh \
-              && curl -L https://cpanmin.us | sudo perl - --sudo App::cpanminus \
-              && cpanm --sudo install Date::Parse \
+              && perl -MDate::Parse -e 1 \
               && uname -a \
               && make unit_tests \
               && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \

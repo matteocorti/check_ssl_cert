@@ -1,2 +1,5 @@
- * `--require-ocsp` now accepts verified good responses older than 24 hours while they remain valid through `nextUpdate` (#596). Without `nextUpdate`, the 24-hour limit still applies.
- * To retain the previous age limit, use `--require-ocsp --ocsp-max-age 24`. The option only tightens the default policy. Stapling checks are unchanged.
+## Unreleased
+
+ * OpenSSL version checks on Solaris could reject a compatible version because the system `sed` does not support `-E`. Version checks, OpenSSL directory detection and certificate issuer matching now work without that option.
+ * Fixed a unit test that incorrectly reported a missing OpenSSL executable on FreeBSD and NetBSD.
+ * Linux unit tests now install `Date::Parse` from distribution packages. The openSUSE and Rocky Linux jobs also install `xargs`. Portability jobs now fail if shUnit2 reports zero tests or omits the test count.

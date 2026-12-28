@@ -451,7 +451,7 @@ testDependencies() {
     check_required_prog openssl
     # $PROG is defined in the script
     # shellcheck disable=SC2154
-    assertNotNull 'openssl not found' "${PROG}"
+    assertNotEquals 'openssl not found' '' "${PROG}"
 }
 
 testUsage() {

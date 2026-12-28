@@ -1119,7 +1119,12 @@ EOF
         OPENSSL_VERSION=$(${OPENSSL} version)
     fi
     debuglog "openssl version: ${OPENSSL_VERSION}"
-    OPENSSL_VERSION=$(echo "${OPENSSL_VERSION}" | sed -E 's/^(Libre|Open)SSL ([^ \-]*).*/\2/')
+    case "${OPENSSL_VERSION}" in
+        OpenSSL\ * | LibreSSL\ *)
+            OPENSSL_VERSION=${OPENSSL_VERSION#* }
+            OPENSSL_VERSION=${OPENSSL_VERSION%%[\ -]*}
+            ;;
+    esac
 
     IFS='.' read -r MAJOR1 MAJOR2 MINOR <<EOF
 ${OPENSSL_VERSION}
@@ -6559,7 +6564,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             debuglog "OpenSSL info:"
             ${OPENSSL} version -a | sed 's/^/[DBG] /' 1>&2
         fi
-        OPENSSL_DIR="$(${OPENSSL} version -d | sed -E 's/OPENSSLDIR: "([^"]*)"/\1/')"
+        OPENSSL_DIR="$(${OPENSSL} version -d | sed 's/OPENSSLDIR: "\([^"]*\)"/\1/')"
 
         debuglog "OpenSSL configuration directory: ${OPENSSL_DIR}"
 
@@ -7776,21 +7781,21 @@ EOF
 
         debuglog "check NOT_ISSUED_BY: ${NOT_ISSUED_BY}"
 
-        debuglog "  executing echo \"${ISSUERS}\" | sed -E -e \"s/^(O|CN) ?= ?//\" | ${GREP_BIN} -E \"^${NOT_ISSUED_BY}\$\" | head -n1"
+        debuglog "  executing echo \"${ISSUERS}\" | sed -e \"s/^O *= *//\" -e t -e \"s/^CN *= *//\" | ${GREP_BIN} -E \"^${NOT_ISSUED_BY}\$\" | head -n1"
 
         ok=""
-        CA_ISSUER_MATCHED=$(echo "${ISSUERS}" | sed -E -e "s/^(O|CN) ?= ?//" | "${GREP_BIN}" -E "^${NOT_ISSUED_BY}\$" | head -n1)
+        CA_ISSUER_MATCHED=$(echo "${ISSUERS}" | sed -e "s/^O *= *//" -e t -e "s/^CN *= *//" | "${GREP_BIN}" -E "^${NOT_ISSUED_BY}\$" | head -n1)
 
         debuglog "   issuer matched = ${CA_ISSUER_MATCHED}"
 
         if [ -n "${CA_ISSUER_MATCHED}" ]; then
             # this looks ugly but preserves spaces in CA name
             NOT_ISSUED_BY_TMP="$(echo "${NOT_ISSUED_BY}" | sed "s/|/ PIPE /g")"
-            ISSUERS_TMP="$(echo "${ISSUERS}" | sed -E -e "s/^(O|CN) ?= ?//" | tr '\n' '|' | sed 's/|$//g' | sed "s/|/\\' or \\'/g")"
+            ISSUERS_TMP="$(echo "${ISSUERS}" | sed -e "s/^O *= *//" -e t -e "s/^CN *= *//" | tr '\n' '|' | sed 's/|$//g' | sed "s/|/\\' or \\'/g")"
             prepend_critical_message "invalid CA ('${NOT_ISSUED_BY_TMP}' matches '${ISSUERS_TMP}')"
         else
             ok="true"
-            CA_ISSUER_MATCHED="$(echo "${ISSUERS}" | ${GREP_BIN} -E "^CN ?= ?" | sed -E -e "s/^CN ?= ?//" | head -n1)"
+            CA_ISSUER_MATCHED="$(echo "${ISSUERS}" | ${GREP_BIN} -E "^CN ?= ?" | sed -e "s/^CN *= *//" | head -n1)"
         fi
 
     else
