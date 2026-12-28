@@ -881,12 +881,14 @@ remove_temporary_files() {
 ################################################################################
 # Cleanup when exiting
 cleanup() {
+    # OpenBSD ksh otherwise returns the status of the last cleanup command.
+    cleanup_status=$?
     SIGNAL=$1
     debuglog "signal caught ${SIGNAL}"
     remove_temporary_files
     # shellcheck disable=SC2086
     trap - ${SIGNALS}
-    exit
+    exit "${cleanup_status}"
 }
 
 create_temporary_file() {

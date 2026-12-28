@@ -511,6 +511,17 @@ testRequiredProgramPermissions() {
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
+testCleanupExitStatus() {
+    for expected_status in 0 1 2 3; do
+        (
+            TEMPORARY_FILES=''
+            trap_with_arg cleanup EXIT
+            exit "${expected_status}"
+        )
+        assertEquals "cleanup preserves exit status ${expected_status}" "${expected_status}" "$?"
+    done
+}
+
 testNotLongerValidThan() {
     # shellcheck disable=SC2086
     ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --not-valid-longer-than 2
