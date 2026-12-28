@@ -63,13 +63,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [FreeBSD, OpenBSD, NetBSD, Solaris, Rocky Linux, openSUSE]
+        os: [FreeBSD, OpenBSD, NetBSD, DragonFly BSD, Solaris, OmniOS, Rocky Linux, openSUSE, Arch Linux]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Fetch the same shUnit2 version for every guest
+      - &fetch-shunit
+        name: Fetch the same shUnit2 version for every guest
         uses: actions/checkout@v7
         with:
           repository: kward/shunit2
@@ -78,7 +79,8 @@ jobs:
           persist-credentials: false
 
       # Mirror GNUmakefile's unit_tests target using the native /bin/sh.
-      - name: Prepare the guest test command
+      - &prepare-unit
+        name: Prepare the guest test command
         run: |
           chmod +x ci-shunit2/shunit2
           cat > ci-unit.sh <<'EOF'
@@ -123,6 +125,13 @@ jobs:
           prepare: /usr/sbin/pkg_add -u curl nmap p5-TimeDate mozilla-rootcerts-openssl
           run: /bin/sh ci-unit.sh
 
+      - name: Test on DragonFly BSD
+        if: matrix.os == 'DragonFly BSD'
+        uses: vmactions/dragonflybsd-vm@84881684c8771163f1dd37820a358aa3cd8bc2f2 # v1.3.5
+        with:
+          prepare: pkg install -y curl nmap p5-TimeDate bind-tools ca_root_nss
+          run: /bin/sh ci-unit.sh
+
       - name: Test on Solaris 11.4
         if: matrix.os == 'Solaris'
         uses: vmactions/solaris-vm@1c166978f5a2c1f87f1c9d4d8dd85ae3d1eff6f7 # v1.4.2
@@ -132,6 +141,17 @@ jobs:
           run: |
             # Prefer Solaris POSIX utilities and use OpenCSW for extra tools.
             export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:$PATH"
+            /bin/sh ci-unit.sh
+
+      - name: Test on OmniOS
+        if: matrix.os == 'OmniOS'
+        uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d # v1.3.8
+        with:
+          prepare: |
+            # IPS returns 4 when all requested packages are already installed.
+            pkg install web/curl network/dns/bind file/gnu-coreutils library/security/openssl || [ "$?" -eq 4 ]
+          run: |
+            export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/usr/gnu/bin:$PATH"
             /bin/sh ci-unit.sh
 
       - name: Test on Rocky Linux
@@ -147,6 +167,103 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
             zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils diffutils gawk man
             /bin/sh ci-unit.sh'
+
+      - name: Test on Arch Linux
+        if: matrix.os == 'Arch Linux'
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src archlinux:base /bin/sh -ec '
+            pacman -Syu --needed --noconfirm curl nmap perl perl-timedate openssl bind bc file inetutils procps-ng findutils diffutils gawk man-db
+            /bin/sh ci-unit.sh'
+
+  # Vary one component at a time. Shell jobs use Ubuntu's OpenSSL and
+  # TLS jobs keep /bin/sh. Each job has its own checkout.
+  compatibility:
+    name: Unit tests with ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: dash
+            interpreter: /usr/bin/dash
+          - name: Bash (POSIX mode)
+            interpreter: /usr/bin/bash --posix
+          - name: ksh93
+            interpreter: /usr/bin/ksh93
+          - name: mksh
+            interpreter: /usr/bin/mksh
+          - name: BusyBox ash
+            interpreter: /usr/bin/busybox ash
+          - name: yash
+            interpreter: /usr/bin/yash
+          - name: OpenSSL 1.1.1w
+            archive: https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz
+            sha256: cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8
+          - name: OpenSSL 3.5.10
+            archive: https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
+            sha256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+          - name: OpenSSL 4.1.1
+            archive: https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz
+            sha256: cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
+          - name: LibreSSL 4.4.1
+            archive: https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.4.1.tar.gz
+            sha256: 290cdf1b53c086255dc302f118b98602a444e9ae6d11e9bfdd8c9b1b60aa3a22
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *fetch-shunit
+      - *prepare-unit
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bind9-dnsutils curl file libtimedate-perl nmap openssl
+      - name: Select shell for the suite and plugin subprocesses
+        if: matrix.interpreter
+        env:
+          INTERPRETER: ${{ matrix.interpreter }}
+        run: |
+          sudo apt-get install -y dash bash ksh93u+m mksh busybox yash
+          test -x "${INTERPRETER%% *}"
+          sed -i "1c#!$INTERPRETER" check_ssl_cert test/unit_tests.sh
+          head -n 1 check_ssl_cert test/unit_tests.sh
+      - name: Build a verified TLS CLI in a private prefix
+        if: matrix.archive
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          prefix="$RUNNER_TEMP/tls"
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          curl -fsSL --retry 3 "$ARCHIVE" -o tls.tar.gz
+          printf '%s  tls.tar.gz\n' "$SHA256" | sha256sum -c -
+          tar -xzf tls.tar.gz --strip-components=1
+          if [[ "$ARCHIVE" == */libressl-* ]]; then
+            ./configure --prefix="$prefix" --with-openssldir="$prefix/ssl" --disable-shared
+            make -j"$(nproc)"
+            make install
+          else
+            ./config --prefix="$prefix" --openssldir="$prefix/ssl" no-shared no-tests
+            make -j"$(nproc)"
+            make install_sw install_ssldirs
+          fi
+          test -x "$prefix/bin/openssl"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          {
+            echo "OPENSSL=$prefix/bin/openssl"
+            echo "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+            echo "SSL_CERT_DIR=/etc/ssl/certs"
+          } >> "$GITHUB_ENV"
+      - name: Run unit tests
+        env:
+          EXPECTED_TLS: ${{ matrix.archive && matrix.name || '' }}
+        run: |
+          if [[ -n "$EXPECTED_TLS" ]]; then
+            test "$(command -v openssl)" = "$OPENSSL"
+            [[ "$(openssl version)" == "$EXPECTED_TLS"* ]]
+          fi
+          /bin/sh ci-unit.sh
 
   ##############################################################################
   # Linuxes

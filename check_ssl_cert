@@ -5146,7 +5146,7 @@ check_all_addresses() {
         if [ -n "${PROMETHEUS}" ]; then
             endpoint_output=$(printf '%s\n' "${endpoint_output}" | awk -v ip="${endpoint}" '
                     /^cert_/ {
-                        if (!sub(/{/, "{address=\"" ip "\","))
+                        if (!sub(/[{]/, "{address=\"" ip "\","))
                             sub(/ /, "{address=\"" ip "\"} ")
                         print
                     }')
