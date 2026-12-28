@@ -1476,9 +1476,8 @@ testCheckendFailure() (
     unknown() { exit 3; }
     (checkend "$(cat corti.li.pem)" 0)
     assertEquals 'expired certificate' 1 $? || exit 1
-    OPENSSL=false
     (checkend 'invalid input' 0)
-    assertEquals 'execution failure is UNKNOWN' 3 $? || exit 1
+    assertEquals 'malformed certificate is UNKNOWN' 3 $? || exit 1
 )
 
 # shellcheck disable=SC2034,SC2329,SC2030,SC2317
