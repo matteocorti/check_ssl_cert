@@ -251,7 +251,6 @@ jobs:
           test -x "$prefix/bin/openssl"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           {
-            echo "OPENSSL=$prefix/bin/openssl"
             echo "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
             echo "SSL_CERT_DIR=/etc/ssl/certs"
           } >> "$GITHUB_ENV"
@@ -260,7 +259,7 @@ jobs:
           EXPECTED_TLS: ${{ matrix.archive && matrix.name || '' }}
         run: |
           if [[ -n "$EXPECTED_TLS" ]]; then
-            test "$(command -v openssl)" = "$OPENSSL"
+            test "$(command -v openssl)" = "$RUNNER_TEMP/tls/bin/openssl"
             [[ "$(openssl version)" == "$EXPECTED_TLS"* ]]
           fi
           /bin/sh ci-unit.sh

@@ -131,6 +131,10 @@ exec "$REAL_OPENSSL" "$@"
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        os.chdir(directory)
-        ENV["HOME"] = directory
-        tests()
+        original = os.getcwd()
+        try:
+            os.chdir(directory)
+            ENV["HOME"] = directory
+            tests()
+        finally:
+            os.chdir(original)

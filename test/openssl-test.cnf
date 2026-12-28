@@ -1,10 +1,9 @@
 # Test requests supply their subject with -subj.
 [ req ]
-prompt = no
 distinguished_name = test_dn
 
 [ test_dn ]
-CN = localhost
+CN = Common Name
 
 [ test_ca ]
 basicConstraints = critical,CA:TRUE

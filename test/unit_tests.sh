@@ -815,15 +815,13 @@ testRSASignatureAlgorithms() {
 
     ${OPENSSL} req -config ./openssl-test.cnf -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
 
-    ${OPENSSL} s_server -accept 127.0.0.1:18443 -cert "${CERT}" -key "${KEY}" -www >/dev/null 2>&1 &
-    S_SERVER_PID=$!
-    sleep 1
+    startTestServer || return 1
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p 18443 -m localhost --rsa --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} --assume-online --no-proxy -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --rsa --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
 
-    kill "${S_SERVER_PID}" 2>/dev/null
+    stopTestServer
 
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 
@@ -847,7 +845,7 @@ startTestServer() {
     done
     if [ -z "${TEST_SERVER_PORT}" ]; then
         stopTestServer
-        fail "DANE server did not start: $(cat "${TEST_SERVER_LOG}")"
+        fail "Local TLS server did not start: $(cat "${TEST_SERVER_LOG}")"
         return 1
     fi
 }

@@ -1806,8 +1806,8 @@ extract_cert_attribute() {
     # shellcheck disable=SC2086,SC2016
     case $1 in
     cn)
-        if echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout ${OPENSSL_PARAMS} -subject 2>/dev/null | "${GREP_BIN}" -F -q 'CN' >/dev/null; then
-            echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout ${OPENSSL_PARAMS} -subject |
+        if echo "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject 2>/dev/null | "${GREP_BIN}" -F -q 'CN' >/dev/null; then
+            echo "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject |
                 sed -e "s/^.*[[:space:]]*CN[[:space:]]=[[:space:]]//" -e 's/\/[[:alpha:]][[:alpha:]]*=.*$//' -e "s/,.*//"
         else
             echo 'CN unavailable'
@@ -1816,29 +1816,29 @@ extract_cert_attribute() {
         ;;
     subject)
         # the Subject could contain UTF-8 characters
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout ${OPENSSL_PARAMS} -subject -nameopt utf8
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject -nameopt utf8
         ;;
     serial)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -serial | sed -e "s/^serial=//"
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -serial | sed -e "s/^serial=//"
         ;;
     fingerprint)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -fingerprint -"${FINGERPRINT_ALG}" | sed -e "s/^${FINGERPRINT_ALG} Fingerprint=//"
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -fingerprint -"${FINGERPRINT_ALG}" | sed -e "s/^${FINGERPRINT_ALG} Fingerprint=//"
         ;;
     oscp_uri)
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -ocsp_uri
+        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -ocsp_uri
         ;;
     oscp_uri_single)
         extract_cert_attribute 'oscp_uri' "${cert_content}" | head -n 1
         ;;
     hash)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -hash
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -hash
         ;;
     modulus)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -modulus
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -modulus
         ;;
     issuer)
         # see https://unix.stackexchange.com/questions/676776/parse-comma-separated-string-ignoring-commas-between-quotes
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout -nameopt sep_multiline,utf8,esc_ctrl -issuer |
+        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout -nameopt sep_multiline,utf8,esc_ctrl -issuer |
             tail -n +2 |
             sed 's/^ *//'
         ;;
@@ -1849,41 +1849,41 @@ extract_cert_attribute() {
         extract_cert_attribute 'issuer_uri' "${cert_content}" | head -n 1
         ;;
     issuer_hash)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -issuer_hash
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -issuer_hash
         ;;
     org)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -nameopt utf8 -noout -subject)
+        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
         parse_subject "O" "${cert_subject}"
         ;;
     org_unit)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -nameopt utf8 -noout -subject)
+        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
         parse_subject "OU" "${cert_subject}"
         ;;
     key_length)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" 'Public-Key:' | sed -e 's/.*(//' | sed -e 's/).*//'
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | "${GREP_BIN}" 'Public-Key:' | sed -e 's/.*(//' | sed -e 's/).*//'
         ;;
     country)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -nameopt utf8 -noout -subject)
+        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
         parse_subject "C" "${cert_subject}"
         ;;
     state)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -nameopt utf8 -noout -subject)
+        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
         parse_subject "ST" "${cert_subject}"
         ;;
     locality)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -nameopt utf8 -noout -subject)
+        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
         parse_subject "L" "${cert_subject}"
         ;;
     email)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -email
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -email
         ;;
     crl_uri)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -ext crlDistributionPoints 2>/dev/null |
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -ext crlDistributionPoints 2>/dev/null |
             "${GREP_BIN}" 'URI:' | head -n 1 |
             sed 's/.*URI://'
         ;;
     version)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" Version | head -n 1 | sed 's/.*Version: //'
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | "${GREP_BIN}" Version | head -n 1 | sed 's/.*Version: //'
         ;;
 
     pub_key_algo)
@@ -1916,23 +1916,23 @@ extract_cert_attribute() {
 
     startdate)
         if [ "${OPENSSL_COMMAND}" = 'crl' ]; then
-            echo "${cert_content}" | "${OPENSSL}" crl -in /dev/stdin -noout ${OPENSSL_PARAMS} -lastupdate | sed -e "s/^lastUpdate=//"
+            echo "${cert_content}" | "${OPENSSL}" crl -noout ${OPENSSL_PARAMS} -lastupdate | sed -e "s/^lastUpdate=//"
         else
-            echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -startdate | sed -e "s/^notBefore=//"
+            echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -startdate | sed -e "s/^notBefore=//"
         fi
         ;;
     enddate)
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} "${OPENSSL_ENDDATE_OPTION}" | sed -e "s/^notAfter=//" -e "s/^nextUpdate=//"
+        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} "${OPENSSL_ENDDATE_OPTION}" | sed -e "s/^notAfter=//" -e "s/^nextUpdate=//"
         ;;
     is_p256_ca)
         # Inspect both the public key and basic constraints in one OpenSSL invocation.
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | awk '
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | awk '
             /^ *ASN1 OID: *prime256v1 *$/ { p256 = 1 }
             /^ *CA:TRUE/ { ca = 1 }
             END { exit !(p256 && ca) }'
         ;;
     sct)
-        echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
+        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
         ;;
     subjectAlternativeName)
         leaf_text "$2" |
@@ -1943,7 +1943,7 @@ extract_cert_attribute() {
             sed -e 's/^ *//'
         ;;
     keyUsage)
-        KEY_USAGE_TMP=$(echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -ext keyUsage 2>&1)
+        KEY_USAGE_TMP=$(echo "${cert_content}" | "${OPENSSL}" x509 -noout -ext keyUsage 2>&1)
         if echo "${KEY_USAGE_TMP}" | "${GREP_BIN}" -q 'No extensions in certificate'; then
             echo
         else
@@ -2153,9 +2153,12 @@ check_required_prog() {
 # This does not change the trust store used to verify the server chain.
 issuer_matches() {
     [ "$("${OPENSSL}" x509 -in "$1" -noout -subject_hash 2>/dev/null)" = "${ISSUER_HASH}" ] || return 1
+    # ksh93 pipelines can use sockets that cannot be reopened via /dev/stdin.
+    # verify -trusted needs a filename containing only the first certificate.
+    # The issuer conversion scratch file is free once the candidate is decoded.
+    "${OPENSSL}" x509 -in "$1" -addtrust anyExtendedKeyUsage -trustout -out "${ISSUER_CERT_TMP2}" 2>/dev/null || return 1
     # shellcheck disable=SC2086,SC2248
-    "${OPENSSL}" x509 -in "$1" -addtrust anyExtendedKeyUsage -trustout 2>/dev/null |
-        "${OPENSSL}" verify ${ISSUER_TIME_OPTION} -trusted /dev/stdin "${CERT_ELEMENT}" >/dev/null 2>&1
+    "${OPENSSL}" verify ${ISSUER_TIME_OPTION} -trusted "${ISSUER_CERT_TMP2}" "${CERT_ELEMENT}" >/dev/null 2>&1
 }
 
 ################################################################################
@@ -2784,7 +2787,7 @@ checkend() {
 
         CHECKEND_BUGGY_CHECKED=1
 
-        if echo "${1}" | ${OPENSSL} x509 -in /dev/stdin -noout -checkend 2147483647 >/dev/null; then
+        if echo "${1}" | ${OPENSSL} x509 -noout -checkend 2147483647 >/dev/null; then
 
             # exit status 0 but should be 1
 
@@ -2801,12 +2804,12 @@ checkend() {
 
     fi
 
-    debuglog "${OPENSSL} x509 -in /dev/stdin -noout -checkend ${2}"
+    debuglog "${OPENSSL} x509 -noout -checkend ${2}"
 
     # Some OpenSSL versions return success even for expiring certificates.
     # A failed invocation without an expiry verdict is a check error.
     checkend_status=0
-    checkend_output=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -in /dev/stdin -noout -checkend "$2" 2>&1) || checkend_status=$?
+    checkend_output=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -noout -checkend "$2" 2>&1) || checkend_status=$?
     if [ "${checkend_status}" -eq 0 ] && [ -z "${CHECKEND_BUGGY}" ]; then
         return 0
     fi
@@ -2961,7 +2964,7 @@ check_cert_end_date() {
 
         # x509 certificates (default)
         # We always check expired certificates
-        debuglog "executing: ${OPENSSL} x509 -in /dev/stdin -noout -checkend 0 on cert element ${el_number} (${element_cn})"
+        debuglog "executing: ${OPENSSL} x509 -noout -checkend 0 on cert element ${el_number} (${element_cn})"
 
         if ! checkend "${1}" 0; then
 
@@ -2989,7 +2992,7 @@ ${CN_EXPIRED_TMP}"
 
         if [ -n "${ELEM_CRITICAL_DAYS}" ] && [ -n "${ELEM_CRITICAL_SECONDS}" ]; then
 
-            debuglog "executing: ${OPENSSL} x509 -in /dev/stdin -noout -checkend ${ELEM_CRITICAL_SECONDS} on cert element ${el_number} (${element_cn})"
+            debuglog "executing: ${OPENSSL} x509 -noout -checkend ${ELEM_CRITICAL_SECONDS} on cert element ${el_number} (${element_cn})"
 
             if ! checkend "${1}" "${ELEM_CRITICAL_SECONDS}"; then
                 debuglog "CRITICAL: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
@@ -3011,7 +3014,7 @@ ${CN_EXPIRED_TMP}"
 
         if [ -n "${ELEM_WARNING_DAYS}" ] && [ -n "${ELEM_WARNING_SECONDS}" ]; then
 
-            debuglog "executing: ${OPENSSL} x509 -in /dev/stdin -noout -checkend ${ELEM_WARNING_SECONDS} on cert element ${el_number}"
+            debuglog "executing: ${OPENSSL} x509 -noout -checkend ${ELEM_WARNING_SECONDS} on cert element ${el_number}"
 
             if ! checkend "${1}" "${ELEM_WARNING_SECONDS}"; then
                 debuglog "WARNING: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
