@@ -1,6 +1,8 @@
 # News
 
 * Unreleased
+  * Fixed `--no-proxy` so inherited proxy settings no longer affect OpenSSL and curl arguments.
+  * Fixed false missing Subject Alternative Name errors and incorrect date detection on Solaris.
   * Improved Solaris compatibility for grouped short options, certificate algorithm detection and numeric comparisons.
   * Removed the dependency on a system `openssl.cnf` when generating test certificates. Added missing test tools on openSUSE and Rocky Linux.
   * Fixed OpenSSL version, configuration directory and certificate issuer parsing on Solaris systems where `sed` lacks `-E`.

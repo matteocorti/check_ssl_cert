@@ -1936,8 +1936,7 @@ extract_cert_attribute() {
         ;;
     subjectAlternativeName)
         leaf_text "$2" |
-            "${GREP_BIN}" -F -A 1 "509v3 Subject Alternative Name:" |
-            tail -n 1 |
+            awk '/509v3 Subject Alternative Name:/ { if (getline > 0) print; exit }' |
             sed -e "s/DNS://g" |
             sed -e "s/IP Address://g" |
             sed -e "s/,//g" |
@@ -5682,6 +5681,26 @@ run_check() {
     # Check if openssl s_client supports the -proxy option
     #
 
+    if [ -n "${PROXY}" ] && [ -n "${NO_PROXY}" ]; then
+        unknown "Only one of --proxy or --no_proxy can be specified"
+    fi
+
+    debuglog "Proxy settings (before):"
+    debuglog "  http_proxy  = ${http_proxy}"
+    debuglog "  https_proxy = ${https_proxy}"
+    debuglog "  HTTP_PROXY  = ${HTTP_PROXY}"
+    debuglog "  HTTPS_PROXY = ${HTTPS_PROXY}"
+
+    ################################################################################
+    # If --no-proxy was specified unset the http_proxy variables
+    if [ -n "${NO_PROXY}" ]; then
+        debuglog "Disabling the proxy"
+        unset http_proxy
+        unset https_proxy
+        unset HTTP_PROXY
+        unset HTTPS_PROXY
+    fi
+
     SCLIENT_PROXY=
     SCLIENT_PROXY_ARGUMENT=
     CURL_PROXY=
@@ -6401,6 +6420,10 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     if [ -z "${DATEBIN}" ]; then
         check_required_prog 'date'
         DATEBIN=${PROG}
+        # Solaris ships GNU date separately from its XPG4 utilities.
+        if [ -x /usr/gnu/bin/date ] && [ "$(uname -s)" = SunOS ]; then
+            DATEBIN=/usr/gnu/bin/date
+        fi
     fi
 
     FILE_BIN_VERSION="$("${FILE_BIN}" --version 2>&1)"
@@ -6525,19 +6548,14 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             DATETYPE='GNU'
         elif "${DATEBIN}" --version 2>&1 | "${GREP_BIN}" -F -q BusyBox; then
             DATETYPE='BUSYBOX'
-        else
+        elif [ "$("${DATEBIN}" -jf "%b %d %T %Y %Z" "Jan 01 00:00:00 2000 GMT" +%s 2>/dev/null)" = 946684800 ]; then
             DATETYPE='BSD'
-            if "${DATEBIN}" -f "%b %d %T %Y %Z" '' 2>&1 | "${GREP_BIN}" -q -F 'date: unknown option -- f'; then
-                debuglog "Old BSD date without -f: checking for dconv"
-
-                DCONV_BIN=$(command -v dconv)
-                if [ -z "${DCONV_BIN}" ]; then
-                    unknown "Old version of date without the -f option detected and no dconv installed"
-                else
-                    debuglog "dconv detected: ${DCONV_BIN}"
-                    DATETYPE='DCONV'
-                fi
-            fi
+        elif "${DATEBIN}" -j +%s >/dev/null 2>&1 && DCONV_BIN=$(command -v dconv); then
+            DATETYPE='DCONV'
+        elif [ -n "${PERL}" ] && "${PERL}" -MDate::Parse -e 1 >/dev/null 2>&1; then
+            DATETYPE='PERL'
+        else
+            unknown "Cannot parse certificate dates with ${DATEBIN}. Install Perl Date::Parse or specify GNU date with --date"
         fi
 
         debuglog "date computation type: ${DATETYPE}"
@@ -6638,26 +6656,6 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         if ${OPENSSL} s_client "${INETPROTO}" -starttls sieve 2>&1 | "${GREP_BIN}" -F -q 'Value must be one of:' || ${OPENSSL} s_client -starttls sieve 2>&1 | "${GREP_BIN}" -F -q 'error: usage:'; then
             unknown "OpenSSL does not support the protocol sieve"
         fi
-    fi
-
-    if [ -n "${PROXY}" ] && [ -n "${NO_PROXY}" ]; then
-        unknown "Only one of --proxy or --no_proxy can be specified"
-    fi
-
-    debuglog "Proxy settings (before):"
-    debuglog "  http_proxy  = ${http_proxy}"
-    debuglog "  https_proxy = ${https_proxy}"
-    debuglog "  HTTP_PROXY  = ${HTTP_PROXY}"
-    debuglog "  HTTPS_PROXY = ${HTTPS_PROXY}"
-
-    ################################################################################
-    # If --no-proxy was specified unset the http_proxy variables
-    if [ -n "${NO_PROXY}" ]; then
-        debuglog "Disabling the proxy"
-        unset http_proxy
-        unset https_proxy
-        unset HTTP_PROXY
-        unset HTTPS_PROXY
     fi
 
     ################################################################################

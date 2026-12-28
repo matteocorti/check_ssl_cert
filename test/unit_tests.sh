@@ -1062,12 +1062,12 @@ testDANE() {
     chmod +x "${FAKE_DIG}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} --assume-online --no-proxy -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with --dane" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} --assume-online --no-proxy -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane 311 --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with --dane 311" "${NAGIOS_OK}" "${EXIT_CODE}"
 
@@ -1075,7 +1075,7 @@ testDANE() {
     printf '#!/bin/sh\necho "3 1 1 %s"\n' "${WRONG_HASH}" >"${FAKE_DIG}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} --assume-online --no-proxy -H localhost --resolve 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --dane --dig-bin "${FAKE_DIG}" --selfsigned --ignore-ocsp --ignore-crl --ignore-sct --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code with a wrong TLSA record" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 

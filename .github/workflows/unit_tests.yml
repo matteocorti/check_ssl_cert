@@ -159,23 +159,23 @@ jobs:
       fail-fast: false
       matrix:
         distro:
-          - 'debian:latest'
-          - 'ubuntu:latest'
-          - 'alpine:latest'
-          - 'fedora:latest'
+          - 'debian'
+          - 'ubuntu'
+          - 'alpine'
+          - 'fedora'
         include:
 
-          - distro: 'debian:latest'
+          - distro: 'debian'
             pre: >-
               apt-get update &&
               DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc bash-completion iproute2 default-jre
 
-          - distro: 'ubuntu:latest'
+          - distro: 'ubuntu'
             pre: >-
               apt-get update &&
               DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc net-tools bash-completion default-jre
 
-          - distro: 'alpine:latest'
+          - distro: 'alpine'
             pre: >-
               apk update &&
               apk upgrade &&
@@ -183,7 +183,7 @@ jobs:
               apk add nmap shellcheck curl sudo perl perl-timedate make wget bzip2 file openssl bind-tools git shunit2 mandoc bc bash-completion openjdk11
 
 
-          - distro: 'fedora:latest'
+          - distro: 'fedora'
             pre: >-
               dnf upgrade -y &&
               dnf install -y hostname &&
@@ -199,7 +199,7 @@ jobs:
           PRE: ${{ matrix.pre }}
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }} \
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && perl -MDate::Parse -e 1 \
               && uname -a \
@@ -217,9 +217,9 @@ jobs:
       fail-fast: false
       matrix:
         distro:
-          - 'fedora:latest'
+          - 'fedora'
         include:
-          - distro: 'fedora:latest'
+          - distro: 'fedora'
             pre: >-
               dnf install -y hostname &&
               dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git bash-completion
@@ -233,7 +233,7 @@ jobs:
           PRE: ${{ matrix.pre }}
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }} \
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && uname -a \
               && make rpm'
@@ -246,9 +246,9 @@ jobs:
       fail-fast: false
       matrix:
         distro:
-          - 'fedora:latest'
+          - 'fedora'
         include:
-          - distro: 'fedora:latest'
+          - distro: 'fedora'
             pre: >-
               dnf install -y hostname &&
               dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git
@@ -262,7 +262,7 @@ jobs:
           PRE: ${{ matrix.pre }}
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }} \
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && uname -a \
               && make rpm'

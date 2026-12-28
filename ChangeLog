@@ -1,5 +1,17 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (extract_cert_attribute): Read Subject Alternative
+        Names with awk instead of grep -A for Solaris compatibility.
+        Prefer GNU date on Solaris and verify BSD date parsing before
+        selecting it. Fall back to Perl Date::Parse when available.
+        Apply --no-proxy before building OpenSSL and curl arguments.
+        * test/unit_tests.sh (testDANE): Use --assume-online and
+        --no-proxy for all checks against the local TLS server.
+        * .github/workflows/unit_tests.yml: Omit :latest from unit and
+        RPM job titles while retaining the Docker image tags.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert (parse_command_line_options): Split grouped
         short options with shell parameter expansion instead of grep -o.
         (extract_cert_attribute): Select the first matching line with
