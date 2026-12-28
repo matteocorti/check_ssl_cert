@@ -1,5 +1,17 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (strict_ocsp, ocsp_status_fresh): Respect
+        nextUpdate and retain a 24-hour limit when absent (#596).
+        Add --ocsp-max-age for stricter direct OCSP checks.
+        * test/unit_tests.sh: Cover multi-day responses and age limits.
+        * README.md, check_ssl_cert.1, utils/help.txt,
+        check_ssl_cert.completion, check_ssl_cert_icinga2.conf: Document
+        and expose the option.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.110.1.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert, test/unit_tests.sh: Handle plural OCSP headings,
         add explicit legacy stapling and explain direct OCSP failures (#596).
         * README.md, check_ssl_cert.1, utils/help.txt, check_ssl_cert.completion:

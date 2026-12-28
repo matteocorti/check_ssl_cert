@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.110.0
+VERSION=2.110.1
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -508,6 +508,7 @@ usage() {
     echo "                                   certificate"
     echo "      --ocsp-critical hours        Minimum number of hours an OCSP response"
     echo "                                   has to be valid to issue a critical status"
+    echo "      --ocsp-max-age hours         Limit status age with --require-ocsp"
     echo "      --ocsp-warning hours         Minimum number of hours an OCSP response"
     echo "                                   has to be valid to issue a warning status"
     echo "      --openssl path               Path of the openssl binary to be used"
@@ -559,7 +560,7 @@ usage() {
     echo "      --require-crl                Require a verified CRL per certificate"
     echo "      --require-ocsp               Require a verified good OCSP response"
     echo "      --require-ocsp-stapling      Require OCSP stapling"
-    echo "      --require-ocsp-stapling-legacy Check stapling without signature verification"
+    echo "      --require-ocsp-stapling-legacy Skip staple signature verification"
     echo "      --require-purpose usage      Require the specified key usage (can be"
     echo "                                   specified more then once)"
     echo "      --require-purpose-critical   The key usage must be critical"
@@ -2316,6 +2317,27 @@ cache_crl() {
 # Params
 #   $1 cert
 #   $2 element number
+# OpenSSL validates thisUpdate and nextUpdate with zero clock skew.
+# Apply an additional age limit only on request or without nextUpdate.
+ocsp_status_fresh() (
+    limit=${OCSP_MAX_AGE_SECONDS}
+    if ! printf '%s\n' "$1" | grep -Eq '^[[:space:]]*Next Update:[[:space:]]+[A-Z]'; then
+        if [ -z "${limit}" ] || [ "${limit}" -gt 86400 ]; then
+            limit=86400
+        fi
+    fi
+    if [ -z "${limit}" ]; then
+        return 0
+    fi
+    updated=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*This Update:[[:space:]]*//p')
+    if ! printf '%s\n' "${updated}" | grep -Eq '^[A-Z][a-z]{2} +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4} GMT$'; then
+        return 1
+    fi
+    hours_until "${updated}"
+    [ -n "${DATE_SECONDS}" ] && [ "${DATE_SECONDS}" -le "${now}" ] &&
+        [ "$((now - DATE_SECONDS))" -le "${limit}" ]
+)
+
 # Required checks must produce a verified result for every selected certificate.
 strict_ocsp() {
     if [ -z "${OCSP_URIS}" ]; then
@@ -2353,7 +2375,7 @@ strict_ocsp() {
         fi
         # Require successful signature and path verification, plus a fresh result.
         # shellcheck disable=SC2086
-        if answer=$("${OPENSSL}" ocsp -timeout "${remaining}" -no_nonce -validity_period 0 -status_age 86400 \
+        if answer=$("${OPENSSL}" ocsp -timeout "${remaining}" -no_nonce -validity_period 0 \
             -issuer "${strict_issuer}" -cert "${CERT_ELEMENT}" -verify_other "${CERT}" \
             ${ROOT_CA} -url "${responder}" 2>&1); then
             if ! printf '%s\n' "${answer}" | grep -Fq 'Response verify OK' ||
@@ -2366,7 +2388,11 @@ strict_ocsp() {
                 return
             fi
             if list_contains "${answer}" "${CERT_ELEMENT}: good"; then
-                return
+                if ocsp_status_fresh "${answer}"; then
+                    return
+                fi
+                verboselog "OCSP status too old or missing thisUpdate for element ${el_number}: ${answer}"
+                continue
             fi
             verboselog "OCSP status inconclusive for element ${el_number}: ${answer}"
         else
@@ -4636,6 +4662,16 @@ $2"
             OCSP_CRITICAL="$2"
             shift 2
             ;;
+        --ocsp-max-age)
+            check_option_argument '--ocsp-max-age' "$2"
+            check_option "${OCSP_MAX_AGE_SECONDS}" '--ocsp-max-age'
+            OCSP_MAX_AGE_SECONDS=$(duration_seconds "$2" 3600) || unknown "Invalid --ocsp-max-age hours"
+            if [ "${OCSP_MAX_AGE_SECONDS}" -lt 1 ]; then
+                unknown "--ocsp-max-age must be at least one second"
+            fi
+            shift 2
+            ;;
+
         --ocsp-warning)
             check_option_argument '--ocsp-warning' "$2"
             check_option "${OCSP_WARNING}" '--ocsp-warning'
@@ -5234,6 +5270,7 @@ main() {
     LEAF_TEXT=''
     FINE_CLOCK=''
     REPORT_FILE=''
+    OCSP_MAX_AGE_SECONDS=''
     REQUIRE_OCSP=''
     REQUIRE_CRL=''
     ONLY_ELEMENT=''
@@ -5331,6 +5368,9 @@ run_check() {
     fi
     if [ -n "${REQUIRE_CRL}" ] && [ -z "${CRL}" ]; then
         unknown "--require-crl conflicts with --ignore-crl"
+    fi
+    if [ -n "${OCSP_MAX_AGE_SECONDS}" ] && [ -z "${REQUIRE_OCSP}" ]; then
+        unknown "--ocsp-max-age requires --require-ocsp"
     fi
     if [ -n "${REQUIRE_OCSP}" ] && { [ -z "${OCSP}" ] || [ -n "${OCSP_IGNORE_ERRORS}${OCSP_IGNORE_TIMEOUT}" ]; }; then
         unknown "--require-ocsp conflicts with ignored OCSP checks"

@@ -152,6 +152,7 @@
 --not-valid-longer-than days;more than this many days remaining
 --ocsp-critical hours;Minimum number of hours an OCSP response
 --ocsp-critical hours;has to be valid to issue a critical status
+--ocsp-max-age hours;Limit status age with --require-ocsp
 --ocsp-warning hours;Minimum number of hours an OCSP response
 --ocsp-warning hours;has to be valid to issue a warning status
 --openssl path;Path of the openssl binary to be used
@@ -184,7 +185,7 @@
 --require-crl;Require a verified CRL per certificate
 --require-ocsp;Require a verified good OCSP response
 --require-ocsp-stapling;Require OCSP stapling
---require-ocsp-stapling-legacy;Check stapling without signature verification
+--require-ocsp-stapling-legacy;Skip staple signature verification
 --require-purpose usage;Require the specified key usage (can be
 --require-purpose usage;specified more then once)
 --require-purpose-critical;The key usage must be critical

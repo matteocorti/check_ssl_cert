@@ -1,5 +1,7 @@
 # News
 
+* 2026-12-28 Version 2.110.1
+  * Fixed false CRITICAL results for valid multi-day direct OCSP responses (#596). Added `--ocsp-max-age hours` for stricter freshness checks.
 * 2026-12-28 Version 2.110.0
   * Fixed stapling checks for plural OCSP response headings (#596).
   * Added `--require-ocsp-stapling-legacy` for clients without native staple verification. It checks status, serial and dates without verifying the OCSP signature. Verified mode never falls back automatically.

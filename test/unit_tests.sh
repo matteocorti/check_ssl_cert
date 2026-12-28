@@ -1514,6 +1514,38 @@ testCheckendFailure() (
 )
 
 # shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testDirectOCSPFreshness() (
+    hours_until() {
+        now=200000
+        DATE_SECONDS=$((now - age))
+    }
+    this_update='    This Update: Dec 25 15:05:18 2026 GMT'
+    dated="${this_update}
+    Next Update: Jan  1 15:05:17 2027 GMT"
+    OCSP_MAX_AGE_SECONDS=''
+    age=172800
+    ocsp_status_fresh "${dated}"
+    assertEquals "valid multi-day response" 0 "$?"
+    ocsp_status_fresh "${this_update}"
+    assertEquals "stale without nextUpdate" 1 "$?"
+    age=86400
+    ocsp_status_fresh "${this_update}"
+    assertEquals "24-hour boundary" 0 "$?"
+    OCSP_MAX_AGE_SECONDS=3600
+    ocsp_status_fresh "${dated}"
+    assertEquals "explicit limit" 1 "$?"
+    age=3600
+    ocsp_status_fresh "${dated}"
+    assertEquals "explicit boundary" 0 "$?"
+    age=86401
+    OCSP_MAX_AGE_SECONDS=172800
+    ocsp_status_fresh "${this_update}"
+    assertEquals "fallback cannot be extended" 1 "$?"
+    ocsp_status_fresh ''
+    assertEquals "missing thisUpdate" 1 "$?"
+)
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
 testStapledStatus() (
     create_temporary_test_file
     CERT=${TEMPFILE}

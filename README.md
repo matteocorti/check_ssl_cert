@@ -226,6 +226,7 @@ Options:
                                    certificate
       --ocsp-critical hours        Minimum number of hours an OCSP response
                                    has to be valid to issue a critical status
+      --ocsp-max-age hours         Limit status age with --require-ocsp
       --ocsp-warning hours         Minimum number of hours an OCSP response
                                    has to be valid to issue a warning status
       --openssl path               Path of the openssl binary to be used
@@ -272,7 +273,7 @@ Options:
       --require-crl                Require a verified CRL per certificate
       --require-ocsp               Require a verified good OCSP response
       --require-ocsp-stapling      Require OCSP stapling
-      --require-ocsp-stapling-legacy Check stapling without signature verification
+      --require-ocsp-stapling-legacy Skip staple signature verification
       --require-purpose usage      Require the specified key usage (can be
                                    specified more then once)
       --require-purpose-critical   The key usage must be critical
@@ -406,7 +407,11 @@ if revocation lookups are unwanted.
 * `--require-crl` requires OpenSSL to verify a current CRL against the
   configured trust store for every selected certificate.
 * `--require-ocsp` requires a verified good direct response for every
-  selected certificate. The maximum status age is 24 hours. Use
+  selected certificate. OpenSSL verifies the signature and validity window.
+  Without `nextUpdate`, the maximum age since `thisUpdate` is 24 hours.
+  Use `--ocsp-max-age hours` to impose an additional limit (fractional hours
+  allowed, minimum one second). For the previous policy, specify
+  `--require-ocsp --ocsp-max-age 24`. This does not affect stapling. Use
   `--first-element-only` for a leaf-only policy. Missing distribution points,
   unavailable status and failed verification are critical in strict mode.
 * `--require-ocsp-stapling` requires a live TLS endpoint and an OpenSSL
