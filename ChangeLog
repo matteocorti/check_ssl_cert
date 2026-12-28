@@ -1,3 +1,11 @@
+2026-12-28  Claude  <noreply@anthropic.com>
+
+        * check_ssl_cert (check_endpoint): Return UNKNOWN when
+        --check-ciphers or --check-ciphers-warnings is specified and nmap
+        is unavailable or disabled (#597).
+        * test/unit_tests.sh (testCheckCiphersWithoutNmap): Add regression
+        coverage.
+
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert (check_endpoint): Bound chain selection before

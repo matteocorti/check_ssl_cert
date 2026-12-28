@@ -3802,6 +3802,7 @@ parse_command_line_options() {
             ;;
         --check-ciphers-warnings)
             CHECK_CIPHERS_WARNINGS=1
+            CIPHERS_CHECK_REQUIRED=1
             shift
             ;;
 
@@ -4301,6 +4302,7 @@ parse_command_line_options() {
             check_option "${CHECK_CIPHERS}" '--check-ciphers'
             check_option_argument '--check-ciphers' "$2"
             CHECK_CIPHERS="$2"
+            CIPHERS_CHECK_REQUIRED=1
             shift 2
             ;;
 
@@ -5134,6 +5136,7 @@ main() {
     DANE_TLSA_RECORDS=""
     DEBUG="0"
     DIG_BIN=""
+    CIPHERS_CHECK_REQUIRED=""
     DISALLOWED_PROTOCOLS=""
     ECDSA=""
     ELEMENT=0
@@ -6375,6 +6378,11 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         fi
         if [ -n "${DISALLOWED_PROTOCOLS}" ]; then
             unknown "--require-no-ssl2, --require-no-ssl3 and --require-no-tls* require nmap, which is unavailable or disabled"
+        fi
+        # --all and --all-local enable the ciphers checks only if nmap is available.
+        # With a proxy the ciphers check itself reports the problem.
+        if [ -n "${CIPHERS_CHECK_REQUIRED}" ] && [ -z "${USING_A_PROXY}" ]; then
+            unknown "--check-ciphers and --check-ciphers-warnings require nmap, which is unavailable or disabled"
         fi
     fi
 
