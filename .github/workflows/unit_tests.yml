@@ -88,6 +88,8 @@ jobs:
           export LC_ALL=C SHUNIT2="$PWD/ci-shunit2/shunit2"
           cd test
           command -v xargs >/dev/null || { echo "shUnit2 requires xargs" >&2; exit 1; }
+          command -v awk >/dev/null || { echo "check_ssl_cert requires awk" >&2; exit 1; }
+          command -v cmp >/dev/null || { echo "Issuer tests require cmp" >&2; exit 1; }
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
           status=0
@@ -136,14 +138,14 @@ jobs:
         if: matrix.os == 'RockyLinux'
         run: |
           docker run --rm -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
-            dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng findutils man-db
+            dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng findutils diffutils man-db
             /bin/sh ci-unit.sh'
 
       - name: Test on openSUSE
         if: matrix.os == 'openSUSE'
         run: |
           docker run --rm -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
-            zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils man
+            zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils diffutils gawk man
             /bin/sh ci-unit.sh'
 
   ##############################################################################

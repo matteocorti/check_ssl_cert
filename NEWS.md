@@ -1,6 +1,8 @@
 # News
 
 * Unreleased
+  * Improved Solaris compatibility for grouped short options, certificate algorithm detection and numeric comparisons.
+  * Removed the dependency on a system `openssl.cnf` when generating test certificates. Added missing test tools on openSUSE and Rocky Linux.
   * Fixed OpenSSL version, configuration directory and certificate issuer parsing on Solaris systems where `sed` lacks `-E`.
   * Fixed a false missing-OpenSSL error in BSD unit tests and prevented portability jobs from passing when no tests run.
 

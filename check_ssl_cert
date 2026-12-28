@@ -1554,7 +1554,8 @@ compare() {
 
     debuglog "Executing comparison '${lhv} ${op} ${rhv}' (precision ${local_scale})"
 
-    comparison="$(echo "scale=${local_scale};${lhv} ${op} ${rhv}" | "${BCBIN}")"
+    # POSIX bc accepts comparisons in conditions, not as standalone expressions.
+    comparison="$(echo "scale=${local_scale};r=0;if (${lhv} ${op} ${rhv}) r=1;r" | "${BCBIN}")"
     debuglog "  bc result = ${comparison}"
 
     [ 1 -eq "${comparison}" ]
@@ -1892,9 +1893,9 @@ extract_cert_attribute() {
         #
         #  see https://security.stackexchange.com/questions/141661/whats-the-difference-between-public-key-algorithm-and-signature-algorithm-i
 
-        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Public Key Algorithm' | sed -e 's/.*: //')
+        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -F 'Public Key Algorithm' | sed -n -e '1s/.*: //p')
 
-        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Signature' | sed 's/.*: //')
+        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -F 'Signature' | sed -n -e '1s/.*: //p')
 
         echo "${ALGORITHM} ${PUBLIC_KEY}"
         ;;
@@ -1906,9 +1907,9 @@ extract_cert_attribute() {
         #
         #  see https://security.stackexchange.com/questions/141661/whats-the-difference-between-public-key-algorithm-and-signature-algorithm-i
 
-        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Signature Algorithm' | sed -e 's/.*: //')
+        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -F 'Signature Algorithm' | sed -n -e '1s/.*: //p')
 
-        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Public-Key' | sed 's/.*: //')
+        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -F 'Public-Key' | sed -n -e '1s/.*: //p')
 
         echo "${ALGORITHM} ${PUBLIC_KEY}"
         ;;
@@ -5008,7 +5009,11 @@ $2"
                 if [ "${DEBUG}" -gt 0 ]; then
                     echo "[DBG]   unknown option ${OPTION}: splitting since it could be an option group" 1>&2
                 fi
-                for letter in $(echo "${OPTION}" | sed 's/^-//' | "${GREP_BIN}" -o .); do
+                grouped_options=${OPTION#-}
+                while [ -n "${grouped_options}" ]; do
+                    remaining_options=${grouped_options#?}
+                    letter=${grouped_options%"${remaining_options}"}
+                    grouped_options=${remaining_options}
                     parse_command_line_options "-${letter}"
                 done
                 shift

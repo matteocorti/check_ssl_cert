@@ -163,13 +163,13 @@ basicConstraints = critical,CA:FALSE
 subjectAltName = DNS:localhost
 EOT
 
-    ${OPENSSL} req -new -key "${ROOT_KEY}" -subj '/CN=test-root' -out "${CSR}"
+    ${OPENSSL} req -config ./openssl-test.cnf -new -key "${ROOT_KEY}" -subj '/CN=test-root' -out "${CSR}"
     ${OPENSSL} x509 -req -in "${CSR}" -signkey "${ROOT_KEY}" -set_serial 1 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions ca -out "${ROOT}" 2>/dev/null
 
-    ${OPENSSL} req -new -key "${INTERMEDIATE_KEY}" -subj '/CN=test-intermediate' -out "${CSR}"
+    ${OPENSSL} req -config ./openssl-test.cnf -new -key "${INTERMEDIATE_KEY}" -subj '/CN=test-intermediate' -out "${CSR}"
     ${OPENSSL} x509 -req -in "${CSR}" -CA "${ROOT}" -CAkey "${ROOT_KEY}" -set_serial 2 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions ca -out "${INTERMEDIATE}" 2>/dev/null
 
-    ${OPENSSL} req -new -key "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}"
+    ${OPENSSL} req -config ./openssl-test.cnf -new -key "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}"
     ${OPENSSL} x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 3 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
 
     cat "${LEAF}" "${INTERMEDIATE}" "${ROOT}" >"${CHAIN}"
@@ -545,7 +545,7 @@ testMultipleOCSPIssuers() {
     create_temporary_test_file
     OLD_CA=${TEMPFILE}
     # A renewed CA can have the same subject name but a different signing key.
-    "${OPENSSL}" req -new -x509 -key "${ROOT_KEY}" -subj '/CN=test-intermediate' -days 90 -out "${OLD_CA}"
+    "${OPENSSL}" req -config ./openssl-test.cnf -extensions test_ca -new -x509 -key "${ROOT_KEY}" -subj '/CN=test-intermediate' -days 90 -out "${OLD_CA}"
     create_temporary_test_file
     ISSUER_CERT_TMP=${TEMPFILE}
     create_temporary_test_file
@@ -644,7 +644,7 @@ subjectAltName = DNS:localhost
 authorityInfoAccess = caIssuers;URI:http://127.0.0.1:18080/issuer.p7b,OCSP;URI:http://127.0.0.1:18081
 EOT
 
-        ${OPENSSL} req -new -x509 -newkey rsa:2048 -nodes -subj '/CN=p7b test CA' -keyout "${CA_KEY}" -out "${CA_CERT}" -days 30 >/dev/null 2>&1
+        ${OPENSSL} req -config ./openssl-test.cnf -extensions test_ca -new -x509 -newkey rsa:2048 -nodes -subj '/CN=p7b test CA' -keyout "${CA_KEY}" -out "${CA_CERT}" -days 30 >/dev/null 2>&1
         ${OPENSSL} req -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CSR}" -config "${CONFIGURATION}" >/dev/null 2>&1
         ${OPENSSL} x509 -req -in "${CSR}" -CA "${CA_CERT}" -CAkey "${CA_KEY}" -set_serial 1 -days 30 -extfile "${CONFIGURATION}" -extensions v3_req -out "${CERTIFICATE}" >/dev/null 2>&1
         ${OPENSSL} crl2pkcs7 -nocrl -certfile "${CA_CERT}" -out "${WWW}/issuer.p7b"
@@ -813,7 +813,7 @@ testRSASignatureAlgorithms() {
     create_temporary_test_file
     CERT=${TEMPFILE}
 
-    ${OPENSSL} req -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
+    ${OPENSSL} req -config ./openssl-test.cnf -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
 
     ${OPENSSL} s_server -accept 127.0.0.1:18443 -cert "${CERT}" -key "${KEY}" -www >/dev/null 2>&1 &
     S_SERVER_PID=$!
@@ -1050,7 +1050,7 @@ testDANE() {
     create_temporary_test_file
     FAKE_DIG=${TEMPFILE}
 
-    ${OPENSSL} req -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
+    ${OPENSSL} req -config ./openssl-test.cnf -x509 -new -newkey rsa:2048 -nodes -keyout "${KEY}" -out "${CERT}" -days 30 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' >/dev/null 2>&1
 
     HASH=$(${OPENSSL} x509 -in "${CERT}" -noout -pubkey | ${OPENSSL} pkey -pubin -outform DER | ${OPENSSL} dgst -sha256 | sed 's/.* //')
     WRONG_HASH=$(printf '%064d' 0)
@@ -1210,7 +1210,7 @@ testExpiringCertWithoutCNInChain() {
 
     # a certificate expiring soon followed by a valid one, both without a CN
     for DAYS in 5 100; do
-        "${OPENSSL}" req -x509 -newkey rsa:2048 -nodes -keyout "${KEY}" -days "${DAYS}" -subj "/O=Test ${DAYS}" >>"${CHAIN}" 2>/dev/null
+        "${OPENSSL}" req -config ./openssl-test.cnf -x509 -newkey rsa:2048 -nodes -keyout "${KEY}" -days "${DAYS}" -subj "/O=Test ${DAYS}" >>"${CHAIN}" 2>/dev/null
     done
 
     # shellcheck disable=SC2086
@@ -1347,7 +1347,7 @@ testSecurityLevelFiles() {
     "${SCRIPT}" "$@" -f "${CHAIN}"
     assertEquals "2048-bit RSA chain at level 2" "${NAGIOS_OK}" "$?"
 
-    "${OPENSSL}" req -new -newkey rsa:1024 -nodes -keyout "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}" 2>/dev/null
+    "${OPENSSL}" req -config ./openssl-test.cnf -new -newkey rsa:1024 -nodes -keyout "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}" 2>/dev/null
     "${OPENSSL}" x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 4 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
     cat "${LEAF}" "${INTERMEDIATE}" >"${CHAIN}"
     output=$("${SCRIPT}" "$@" -f "${CHAIN}")

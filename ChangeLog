@@ -1,5 +1,19 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (parse_command_line_options): Split grouped
+        short options with shell parameter expansion instead of grep -o.
+        (extract_cert_attribute): Select the first matching line with
+        sed instead of grep -m.
+        (compare): Use a POSIX bc conditional for numeric comparisons.
+        * test/openssl-test.cnf, test/unit_tests.sh: Supply a test
+        configuration for certificate requests on systems without
+        openssl.cnf, including the NetBSD test VM.
+        * .github/workflows/unit_tests.yml: Install gawk on openSUSE
+        and diffutils on openSUSE and Rocky Linux. Check for awk and
+        cmp before running the portability tests.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert: Avoid sed -E on Solaris when parsing the
         OpenSSL version, configuration directory and certificate issuers.
         * test/unit_tests.sh (testDependencies): Compare the OpenSSL path
