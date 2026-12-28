@@ -49,30 +49,7 @@ jobs:
         name: Prepare the guest test command
         run: |
           chmod +x ci-shunit2/shunit2
-          cat > ci-unit.sh <<'EOF'
-          set -e
-          uname -a
-          openssl version
-          export LC_ALL=C SHUNIT2="$PWD/ci-shunit2/shunit2"
-          cd test
-          command -v xargs >/dev/null || { echo "shUnit2 requires xargs" >&2; exit 1; }
-          command -v awk >/dev/null || { echo "check_ssl_cert requires awk" >&2; exit 1; }
-          command -v cmp >/dev/null || { echo "Issuer tests require cmp" >&2; exit 1; }
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          status=0
-          SHUNIT_COLOR=none ./unit_tests.sh >"$log" 2>&1 || status=$?
-          cat "$log"
-          [ "$status" -eq 0 ] || exit "$status"
-          # Some shells return zero even when shUnit2 reports failures.
-          if grep -q '^FAILED (failures=' "$log"; then
-            exit 1
-          fi
-          if ! grep -E '^Ran [1-9][0-9]* tests?[.]$' "$log" >/dev/null; then
-            echo "shUnit2 did not report a positive test count" >&2
-            exit 1
-          fi
-          EOF
+          cp .github/run-tests.sh ci-unit.sh
 
       - name: Test on FreeBSD
         if: matrix.os == 'FreeBSD'
@@ -153,10 +130,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - *fetch-shunit
-      - *prepare-unit
-      - name: Run unit tests with macOS system tools
-        run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh ci-unit.sh
+      - uses: ./.github/actions/macos-tests
+        with:
+          suite: unit
 
   # Vary one component at a time. Shell jobs use Ubuntu's OpenSSL and
   # TLS jobs keep /bin/sh. Each job has its own checkout.

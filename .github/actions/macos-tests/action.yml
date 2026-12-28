@@ -1,0 +1,53 @@
+name: macOS certificate tests
+description: Run the selected shUnit2 suite with system tools and an optional loopback proxy
+inputs:
+  suite:
+    description: unit or integration
+    required: true
+  proxy:
+    description: Run the suite through Tinyproxy
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Fetch shUnit2
+      uses: actions/checkout@v7
+      with:
+        repository: kward/shunit2
+        ref: 080159b303537888c5d41910b4d47a5002638e30 # v2.1.8
+        path: ci-shunit2
+        persist-credentials: false
+    - name: Build Tinyproxy for proxy tests
+      if: inputs.proxy == 'true'
+      shell: bash
+      run: |
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+        cd "$RUNNER_TEMP" || exit 1
+        curl -fsSL --retry 3 https://github.com/tinyproxy/tinyproxy/releases/download/1.11.3/tinyproxy-1.11.3.tar.gz -o tinyproxy.tar.gz
+        echo '9bcf46db1a2375ff3e3d27a41982f1efec4706cce8899ff9f33323a8218f7592  tinyproxy.tar.gz' | shasum -a 256 -c -
+        tar xzf tinyproxy.tar.gz
+        cd tinyproxy-1.11.3 || exit 1
+        ./configure --disable-manpage_support --disable-regexcheck
+        make -C src -j 3
+    - name: Run tests with macOS system tools
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        USE_PROXY: ${{ inputs.proxy }}
+      run: |
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+        chmod +x ci-shunit2/shunit2
+        if [[ "$USE_PROXY" == true ]]; then
+          "$RUNNER_TEMP/tinyproxy-1.11.3/src/tinyproxy" -d -c "$PWD/test/tinyproxy.conf" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..50}; do
+            kill -0 "$pid"
+            if nc -z 127.0.0.1 8888; then break; fi
+            sleep 0.1
+          done
+          nc -z 127.0.0.1 8888
+          kill -0 "$pid"
+          export http_proxy=127.0.0.1:8888
+        fi
+        /bin/sh .github/run-tests.sh "$SUITE"

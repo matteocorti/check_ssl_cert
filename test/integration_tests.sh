@@ -1099,7 +1099,7 @@ testOrganizationFail() {
 
 testOrganizationOK() {
     host=microsoft.com
-    if ! nmap --unprivileged -Pn -p 443 "${host}" | grep -q '^443.*open'; then
+    if command -v nmap >/dev/null && ! nmap --unprivileged -Pn -p 443 "${host}" | grep -q '^443.*open'; then
         startSkipping
         echo "Skipping test: cannot connect to ${host}:443"
     fi
@@ -1111,7 +1111,7 @@ testOrganizationOK() {
 
 testOrganizationOKUmlaut() {
     host=zuerich.ch
-    if ! nmap --unprivileged -Pn -p 443 "${host}" | grep -q '^443.*open'; then
+    if command -v nmap >/dev/null && ! nmap --unprivileged -Pn -p 443 "${host}" | grep -q '^443.*open'; then
         startSkipping
         echo "Skipping test: cannot connect to ${host}:443"
     fi

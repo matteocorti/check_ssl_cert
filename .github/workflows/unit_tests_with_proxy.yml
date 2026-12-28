@@ -25,34 +25,17 @@ jobs:
   # macOS
 
   macos:
-    name: Running unit tests on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - macos-latest
-    runs-on: ${{ matrix.os }}
+    name: Running unit tests on macos-26-intel
+    runs-on: macos-26-intel
+    timeout-minutes: 15
     steps:
-
-      - name: Git clone repository
-        uses: actions/checkout@v7
-
-      - name: Install shellcheck
-        run: brew install shellcheck shunit2 bash-completion nmap tinyproxy
-
-      - name: install cpanm and Date::Parse
-        uses: perl-actions/install-with-cpanm@stable
+      - uses: actions/checkout@v7
         with:
-          install: Date::Parse
-
-      - name: Run the unit tests
-        run:  |
-          uname -a \
-          && make unit_tests_with_proxy \
-          && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
-          && make dist \
-          && sudo make install_bash_completion && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
-          && if command -v shellcheck > /dev/null 2>&1  ; then shellcheck ./check_ssl_cert test/*.sh ; fi
+          persist-credentials: false
+      - uses: ./.github/actions/macos-tests
+        with:
+          suite: unit
+          proxy: 'true'
 
   rpm:
     # The host should always be linux
@@ -77,8 +60,8 @@ jobs:
         env:
           PRE: ${{ matrix.pre }}
         run: |
-          echo $PRE > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v ${PWD}:/check_ssl_cert ${{ matrix.distro }} \
+          printf '%s\n' "$PRE" > ./prep-cmd.sh
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }} \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && uname -a \
               && make rpm'
@@ -106,8 +89,8 @@ jobs:
         env:
           PRE: ${{ matrix.pre }}
         run: |
-          echo $PRE > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v ${PWD}:/check_ssl_cert ${{ matrix.distro }} \
+          printf '%s\n' "$PRE" > ./prep-cmd.sh
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }} \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && uname -a \
               && make rpm'

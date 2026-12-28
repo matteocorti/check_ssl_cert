@@ -1,4 +1,4 @@
-%global version          2.110.1
+%global version          2.111.0
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,10 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.111.0-0
+- Set independent certificate chain limits for OCSP and CRL checks
+- Preserve monitoring exit codes on OpenBSD and improve portability
+
 * Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.110.1-0
 - Respect OCSP nextUpdate and support stricter age limits
 

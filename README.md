@@ -59,6 +59,7 @@ Options:
                                    directory, at most until nextUpdate
       --crl-cache-max-age minutes  Refresh cached CRLs after this many
                                    minutes (default 300, 0 always fetches)
+      --crl-element N              Limit CRL checks to elements 1 through N
       --curl-bin path              Path of the curl binary to be used
       --custom-http-header string  Custom HTTP header sent when getting the
                                    cert example: 'X-Check-Ssl-Cert: Foobar=1'
@@ -226,6 +227,7 @@ Options:
                                    certificate
       --ocsp-critical hours        Minimum number of hours an OCSP response
                                    has to be valid to issue a critical status
+      --ocsp-element N             Limit direct OCSP to elements 1 through N
       --ocsp-max-age hours         Limit status age with --require-ocsp
       --ocsp-warning hours         Minimum number of hours an OCSP response
                                    has to be valid to issue a warning status
@@ -399,20 +401,41 @@ extending the range. Empty selections return UNKNOWN. Choose only one of
 `--element`, `--only-element`, `--first-element-only` and `--last-element-only`.
 Leaf hostname and trust checks still apply.
 
+To require direct OCSP for the leaf and CRLs for the first three certificates
+while checking expiry across the entire chain, use one invocation:
+
+```sh
+check_ssl_cert -H example.org --check-chain \
+    --require-ocsp --ocsp-element 1 \
+    --require-crl --crl-element 3
+```
+
+Both limits are inclusive and apply to optional and required checks. A limit
+alone does not make a check mandatory. Omit either limit to check all
+selected certificates with that method. A limit beyond the chain length
+does not require additional certificates. OCSP stapling is independent.
+
+The limits use the original positions within the global selection. For
+example, `--skip-element 2 --crl-element 3` checks CRLs for positions 1 and 3.
+If the selection leaves no certificate for a required method, the result is
+UNKNOWN. For example, `--only-element 2 --require-ocsp --ocsp-element 1`
+cannot satisfy the requested policy.
+
 **Upgrade note.** `--ignore-exp` now skips expiration checks while keeping
 CRL and OCSP checks active. `--first-element-only` checks the leaf for
 revocation. For offline files, explicitly add `--ignore-crl --ignore-ocsp`
 if revocation lookups are unwanted.
 
 * `--require-crl` requires OpenSSL to verify a current CRL against the
-  configured trust store for every selected certificate.
+  configured trust store for each selected certificate within the CRL limit.
 * `--require-ocsp` requires a verified good direct response for every
-  selected certificate. OpenSSL verifies the signature and validity window.
+  selected certificate within the OCSP limit. OpenSSL verifies the signature
+  and validity window.
   Without `nextUpdate`, the maximum age since `thisUpdate` is 24 hours.
   Use `--ocsp-max-age hours` to impose an additional limit (fractional hours
   allowed, minimum one second). For the previous policy, specify
   `--require-ocsp --ocsp-max-age 24`. This does not affect stapling. Use
-  `--first-element-only` for a leaf-only policy. Missing distribution points,
+  `--ocsp-element 1` for leaf-only direct OCSP. Missing distribution points,
   unavailable status and failed verification are critical in strict mode.
 * `--require-ocsp-stapling` requires a live TLS endpoint and an OpenSSL
   client supporting `-ocsp_check_leaf` (3.6 or later). Older clients return

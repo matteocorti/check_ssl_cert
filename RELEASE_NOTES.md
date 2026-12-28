@@ -1,4 +1,28 @@
-## Unreleased
+## 2.111.0
+
+### Independent revocation limits (#596)
+
+Use one command to require a good direct OCSP response for the leaf and
+verified CRLs for certificates 1 through 3, while checking expiry across
+the full chain:
+
+```sh
+check_ssl_cert -H example.org --check-chain \
+    --require-ocsp --ocsp-element 1 \
+    --require-crl --crl-element 3
+```
+
+Each limit is a positive, one-based chain position. Global selection and
+skips still apply. If no selected certificate falls within a required
+method’s limit, the check returns UNKNOWN. Without the new options,
+revocation coverage is unchanged. Stapling is unaffected.
+
+### Portability and testing
+
+ * Fixed an OpenBSD ksh bug that could return exit code 0 after reporting CRITICAL. Cleanup now preserves all four Nagios status codes.
+ * Fixed certificate input handling in ksh93 pipelines. The `--all` and `--all-local` presets now select supported protocol switches on LibreSSL.
+ * The macOS workflows use system tools and pinned shUnit2 without Homebrew or CPAN setup. Both proxy suites start a local Tinyproxy instance. Tests that require nmap can be skipped on macOS.
+ * Expanded test coverage across operating systems, shells, OpenSSL versions and LibreSSL.
 
  * Solaris could report valid DER certificates as invalid because its `file` command rejects `-L` and `-b`. Certificate and root CA checks now retry without those options.
  * Unit and RPM test titles now use the standard spelling and capitalization of Linux distribution names. The Docker images are unchanged.

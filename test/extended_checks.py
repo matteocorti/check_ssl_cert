@@ -122,6 +122,15 @@ exec "$REAL_OPENSSL" "$@"
             "-CA", "ca.pem", "-issuer", "ca.pem", "-cert", "leaf.pem", "-ndays", "1",
             "-respout", "reply.der")
         check(code, *ocsp, contains="revoked" if code else None)
+        # Both signed responses cover the leaf. The CA has no revocation URLs.
+        limited = ("--require-ocsp", "--require-crl", "--ignore-maximum-validity",
+                   "--openssl", str(pathlib.Path("openssl-shim").resolve()),
+                   "--curl-bin", str(pathlib.Path("curl").resolve()))
+        check(code, *limited, "--ocsp-element", "1", "--crl-element", "1",
+              contains="revoked" if code else "days_chain_elem2=")
+        if state == "V":
+            check(2, *limited, "--ocsp-element", "1", contains="Missing CRL")
+            check(2, *limited, "--crl-element", "1", contains="No OCSP")
     write("list.pem", "bad")
     check(2, *crl, contains="Invalid CRL")
     write("reply.der", "bad")

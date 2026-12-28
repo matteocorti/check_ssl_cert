@@ -511,6 +511,56 @@ testRequiredProgramPermissions() {
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
+testRevocationElementArguments() {
+    for option in --ocsp-element --crl-element; do
+        for invalid in 0 000 -1 1.5 abc 1000000000; do
+            output=$("${SCRIPT}" "${option}" "${invalid}" 2>&1)
+            assertEquals "invalid ${option} ${invalid}" "${NAGIOS_UNKNOWN}" "$?"
+            assertContains "identify the invalid option" "${output}" "${option}"
+        done
+        output=$("${SCRIPT}" "${option}" 2>&1)
+        assertEquals "missing ${option} value" "${NAGIOS_UNKNOWN}" "$?"
+        assertContains "missing argument diagnostic" "${output}" "requires an argument"
+        output=$("${SCRIPT}" "${option}" 1 "${option}" 2 2>&1)
+        assertEquals "duplicate ${option}" "${NAGIOS_UNKNOWN}" "$?"
+        assertContains "duplicate option diagnostic" "${output}" "can be specified only once"
+    done
+}
+
+# Record dispatch instead of contacting responders. Use the real selection loop.
+# shellcheck disable=SC2329,SC2317
+testRevocationElementLimits() {
+    createTestChain rsa rsa rsa
+    runRevocationCheck() (
+        TEMPORARY_FILES=''
+        check_crl() { echo "crl-$2"; }
+        check_ocsp() { echo "ocsp-$2"; }
+        main -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct --ignore-maximum-validity "$@"
+    )
+
+    output=$(runRevocationCheck --require-ocsp --ocsp-element 01 --require-crl --crl-element 2)
+    assertEquals "independent limits: ${output}" 0 "$?"
+    assertEquals "only the requested revocation checks run" "crl-1
+ocsp-1
+crl-2" "$(echo "${output}" | grep -E '^(crl|ocsp)-')"
+    assertContains "expiry still covers the root" "${output}" "days_chain_elem3="
+
+    output=$(runRevocationCheck --skip-element 1 --ocsp-element 2 --crl-element 9 --ignore-exp)
+    assertEquals "skips do not renumber elements" "crl-2
+ocsp-2
+crl-3" "$(echo "${output}" | grep -E '^(crl|ocsp)-')"
+
+    output=$(runRevocationCheck --element 2 --crl-element 1)
+    assertEquals "global range and uncapped OCSP" "crl-1
+ocsp-1
+ocsp-2" "$(echo "${output}" | grep -E '^(crl|ocsp)-')"
+
+    output=$(runRevocationCheck --only-element 2 --ocsp-element 1 --require-ocsp)
+    assertEquals "empty required OCSP range: ${output}" "${NAGIOS_UNKNOWN}" "$?"
+    output=$(runRevocationCheck --skip-element 1 --crl-element 1 --require-crl)
+    assertEquals "empty required CRL range: ${output}" "${NAGIOS_UNKNOWN}" "$?"
+}
+
 testCleanupExitStatus() {
     for expected_status in 0 1 2 3; do
         (
@@ -640,7 +690,9 @@ testIssuerP7B() {
         CERTIFICATE=${TEMPFILE}
         create_temporary_test_file
         INDEX=${TEMPFILE}
-        WWW=$(mktemp -d "${TMPDIR}/XXXXXX")
+        create_temporary_test_file
+        WWW_LOG=${TEMPFILE}
+        WWW=$(mktemp -d "${TMPDIR}/XXXXXX") || return 1
 
         cat <<'EOT' >"${CONFIGURATION}"
 [ req ]
@@ -661,19 +713,40 @@ EOT
         ${OPENSSL} crl2pkcs7 -nocrl -certfile "${CA_CERT}" -out "${WWW}/issuer.p7b"
         printf 'V\t351231235959Z\t\t01\tunknown\t/CN=localhost\n' >"${INDEX}"
 
-        "${PYTHON3}" -m http.server --bind 127.0.0.1 --directory "${WWW}" 18080 >/dev/null 2>&1 &
+        "${PYTHON3}" -m http.server --bind 127.0.0.1 --directory "${WWW}" 18080 >"${WWW_LOG}" 2>&1 &
         WWW_PID=$!
         ${OPENSSL} ocsp -index "${INDEX}" -CA "${CA_CERT}" -rsigner "${CA_CERT}" -rkey "${CA_KEY}" -port 18081 -nrequest 1 >/dev/null 2>&1 &
         OCSP_PID=$!
-        sleep 1
 
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} --file "${CERTIFICATE}" --rootcert-file "${CA_CERT}" --ignore-sct --ignore-maximum-validity
-        EXIT_CODE=$?
+        # A cold Python startup on macOS can take longer than one second.
+        # Verify the actual bundle without consuming the single OCSP request.
+        attempts=0
+        ready=''
+        while [ "${attempts}" -lt 100 ] && kill -0 "${WWW_PID}" 2>/dev/null; do
+            if curl --noproxy '*' -fs --max-time 1 http://127.0.0.1:18080/issuer.p7b |
+                cmp -s - "${WWW}/issuer.p7b"; then
+                ready=1
+                break
+            fi
+            attempts=$((attempts + 1))
+            sleep 0.1
+        done
 
-        kill "${WWW_PID}" "${OCSP_PID}" 2>/dev/null
+        if [ -n "${ready}" ]; then
+            # shellcheck disable=SC2086
+            ${SCRIPT} ${TEST_DEBUG} --no-proxy --file "${CERTIFICATE}" --rootcert-file "${CA_CERT}" --ignore-sct --ignore-maximum-validity
+            EXIT_CODE=$?
+        fi
+
+        kill "${WWW_PID}" "${OCSP_PID}" 2>/dev/null || :
+        wait "${WWW_PID}" 2>/dev/null || :
+        wait "${OCSP_PID}" 2>/dev/null || :
         rm -rf "${WWW}"
 
+        if [ -z "${ready}" ]; then
+            fail "Local issuer server did not serve issuer.p7b: $(cat "${WWW_LOG}")"
+            return 1
+        fi
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     else

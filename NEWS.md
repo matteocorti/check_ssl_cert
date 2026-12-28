@@ -1,6 +1,9 @@
 # News
 
-* Unreleased
+* 2026-12-28 Version 2.111.0
+  * Added `--ocsp-element N` and `--crl-element N` to limit direct OCSP and CRL checks independently without restricting other chain checks (#596).
+  * Fixed an OpenBSD ksh cleanup bug that could return OK after reporting a critical certificate error.
+  * Improved LibreSSL compatibility and certificate handling in ksh93 pipelines.
   * Fixed DER certificate and root CA detection on Solaris, where `file` lacks `-L` and `-b`.
   * Fixed `--no-proxy` so inherited proxy settings no longer affect OpenSSL and curl arguments.
   * Fixed false missing Subject Alternative Name errors and incorrect date detection on Solaris.

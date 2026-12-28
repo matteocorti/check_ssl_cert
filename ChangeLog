@@ -1,5 +1,27 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (parse_command_line_options, main, run_check):
+        Add --ocsp-element and --crl-element for independent limits on
+        direct OCSP and CRL checks (#596). Preserve chain numbering and
+        reject empty required ranges without limiting expiry or stapling.
+        * test/unit_tests.sh, test/extended_checks.py: Test argument
+        validation, chain selection and signed revocation responses.
+        (testIssuerP7B): Wait for the local server to serve the expected
+        issuer bundle and bypass external proxies for this fixture.
+        * README.md, check_ssl_cert.1, utils/help.txt,
+        check_ssl_cert.completion, check_ssl_cert_icinga2.conf: Document
+        and expose both options.
+        * .github/workflows/*tests*.yml, .github/actions/macos-tests/action.yml,
+        .github/run-tests.sh: Share the macOS test setup, use native tools
+        and start Tinyproxy only for proxy suites. Run integration tests
+        through the proxy in the integration proxy workflow.
+        * test/integration_tests.sh: Run organization checks without an
+        nmap preflight when nmap is unavailable.
+        * VERSION, CITATION.cff, check_ssl_cert.spec, NEWS.md,
+        RELEASE_NOTES.md: Prepare release 2.111.0.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert (file_description): Fall back to plain file
         when -L and -b are unsupported. Strip the filename before
         identifying certificate and root CA formats. Reuse the input

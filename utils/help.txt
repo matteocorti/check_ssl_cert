@@ -24,6 +24,7 @@
 --crl-cache dir;directory, at most until nextUpdate
 --crl-cache-max-age minutes;Refresh cached CRLs after this many
 --crl-cache-max-age minutes;minutes (default 300, 0 always fetches)
+--crl-element N;Limit CRL checks to elements 1 through N
 --curl-bin path;Path of the curl binary to be used
 --custom-http-header string;Custom HTTP header sent when getting the
 --custom-http-header string;cert example: 'X-Check-Ssl-Cert: Foobar=1'
@@ -152,6 +153,7 @@
 --not-valid-longer-than days;more than this many days remaining
 --ocsp-critical hours;Minimum number of hours an OCSP response
 --ocsp-critical hours;has to be valid to issue a critical status
+--ocsp-element N;Limit direct OCSP to elements 1 through N
 --ocsp-max-age hours;Limit status age with --require-ocsp
 --ocsp-warning hours;Minimum number of hours an OCSP response
 --ocsp-warning hours;has to be valid to issue a warning status

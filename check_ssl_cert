@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.110.1
+VERSION=2.111.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -329,6 +329,7 @@ usage() {
     echo "                                   directory, at most until nextUpdate"
     echo "      --crl-cache-max-age minutes  Refresh cached CRLs after this many"
     echo "                                   minutes (default 300, 0 always fetches)"
+    echo "      --crl-element N              Limit CRL checks to elements 1 through N"
     echo "      --curl-bin path              Path of the curl binary to be used"
     echo "      --custom-http-header string  Custom HTTP header sent when getting the"
     echo "                                   cert example: 'X-Check-Ssl-Cert: Foobar=1'"
@@ -508,6 +509,7 @@ usage() {
     echo "                                   certificate"
     echo "      --ocsp-critical hours        Minimum number of hours an OCSP response"
     echo "                                   has to be valid to issue a critical status"
+    echo "      --ocsp-element N             Limit direct OCSP to elements 1 through N"
     echo "      --ocsp-max-age hours         Limit status age with --require-ocsp"
     echo "      --ocsp-warning hours         Minimum number of hours an OCSP response"
     echo "                                   has to be valid to issue a warning status"
@@ -2477,7 +2479,7 @@ check_crl() {
     debuglog "Storing the chain element in ${CERT_ELEMENT}"
     echo "${1}" >"${CERT_ELEMENT}"
 
-    # We check all the elements of the chain (but the root) for revocation
+    # The caller applies the chain selection and revocation limit.
     # If any element is revoked, the certificate should not be trusted
     # https://security.stackexchange.com/questions/5253/what-happens-when-an-intermediate-ca-is-revoked
 
@@ -2577,7 +2579,7 @@ check_ocsp() {
         el_number=$2
     fi
 
-    # We check all the elements of the chain (but the root) for revocation
+    # The caller applies the chain selection and revocation limit.
     # If any element is revoked, the certificate should not be trusted
     # https://security.stackexchange.com/questions/5253/what-happens-when-an-intermediate-ca-is-revoked
 
@@ -4387,6 +4389,12 @@ parse_command_line_options() {
             shift 2
             ;;
 
+        --crl-element)
+            check_option_argument '--crl-element' "$2"
+            check_option "${CRL_ELEMENT}" '--crl-element'
+            CRL_ELEMENT=$(chain_index "$2") || unknown "--crl-element expects a positive integer"
+            shift 2
+            ;;
         --curl-bin)
             check_option "${CURL_BIN}" '--curl-bin'
             check_option_argument '--curl-bin' "$2"
@@ -4681,6 +4689,12 @@ $2"
             check_option "${OCSP_CRITICAL}" '--ocsp-critical'
             OCSP_CRITICAL_SECONDS=$(duration_seconds "$2" 3600) || unknown "Invalid OCSP critical hours"
             OCSP_CRITICAL="$2"
+            shift 2
+            ;;
+        --ocsp-element)
+            check_option_argument '--ocsp-element' "$2"
+            check_option "${OCSP_ELEMENT}" '--ocsp-element'
+            OCSP_ELEMENT=$(chain_index "$2") || unknown "--ocsp-element expects a positive integer"
             shift 2
             ;;
         --ocsp-max-age)
@@ -5296,7 +5310,9 @@ main() {
     FINE_CLOCK=''
     REPORT_FILE=''
     OCSP_MAX_AGE_SECONDS=''
+    OCSP_ELEMENT=''
     REQUIRE_OCSP=''
+    CRL_ELEMENT=''
     REQUIRE_CRL=''
     ONLY_ELEMENT=''
     MINIMUM_SECONDS=''
@@ -7400,7 +7416,7 @@ EOF
         if [ "${CHAIN_START}" -gt "${NUM_CERTIFICATES}" ] || [ "${NUM_CERTIFICATES}" -eq 0 ]; then
             unknown "Certificate index outside the delivered chain"
         fi
-        selected_count=0
+        first_selected_element=
         CERT_IN_CHAIN=${CHAIN_START}
         while [ "${CERT_IN_CHAIN}" -le "${CHAIN_END}" ]; do
 
@@ -7411,7 +7427,7 @@ EOF
                 continue
             fi
 
-            selected_count=$((selected_count + 1))
+            if [ -z "${first_selected_element}" ]; then first_selected_element=${CERT_IN_CHAIN}; fi
             if [ -n "${ISSUERS}" ]; then
                 # add a newline
                 ISSUERS="${ISSUERS}
@@ -7442,8 +7458,15 @@ EOF
             CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
         done
 
-        if [ "${selected_count}" -eq 0 ]; then
+        if [ -z "${first_selected_element}" ]; then
             unknown "No certificate selected for checking"
+        fi
+        # A required check must still cover at least one selected certificate.
+        if [ -n "${REQUIRE_OCSP}" ] && [ "${first_selected_element}" -gt "${OCSP_ELEMENT:-${CHAIN_END}}" ]; then
+            unknown "--ocsp-element excludes all selected certificates with --require-ocsp"
+        fi
+        if [ -n "${REQUIRE_CRL}" ] && [ "${first_selected_element}" -gt "${CRL_ELEMENT:-${CHAIN_END}}" ]; then
+            unknown "--crl-element excludes all selected certificates with --require-crl"
         fi
 
         # A standalone self-signed certificate is not an extra root.
@@ -7862,12 +7885,12 @@ EOF
     fi
 
     ################################################################################
-    # Revocation is independent of expiry and uses the same selection as issuer checks.
+    # Apply the independent revocation limits to the original chain positions.
     VALID_IDENTITIES=''
     CN_EXPIRED_CRITICAL=''
     CN_EXPIRED_WARNING=''
     if [ "${OPENSSL_COMMAND}" = crl ]; then
-        if [ -n "${REQUIRE_OCSP}${REQUIRE_CRL}${ONLY_ELEMENT}${MINIMUM_SECONDS}" ]; then
+        if [ -n "${REQUIRE_OCSP}${REQUIRE_CRL}${OCSP_ELEMENT}${CRL_ELEMENT}${ONLY_ELEMENT}${MINIMUM_SECONDS}" ]; then
             unknown "The selected option requires an X.509 certificate"
         fi
         if [ -z "${NOEXP}" ]; then
@@ -7885,12 +7908,12 @@ EOF
             if [ -z "${NOEXP}" ]; then
                 check_cert_end_date "${chain_element}" "${elem_number}"
             fi
-            if [ -n "${CRL}" ]; then
+            if [ -n "${CRL}" ] && [ "${elem_number}" -le "${CRL_ELEMENT:-${CHAIN_END}}" ]; then
                 if [ -n "${SHOW_TIMINGS}" ]; then phase_start=$(clock_ms); fi
                 check_crl "${chain_element}" "${elem_number}"
                 record_timing "crl-${elem_number}" "${phase_start}"
             fi
-            if [ -n "${OCSP}" ]; then
+            if [ -n "${OCSP}" ] && [ "${elem_number}" -le "${OCSP_ELEMENT:-${CHAIN_END}}" ]; then
                 if [ -n "${SHOW_TIMINGS}" ]; then phase_start=$(clock_ms); fi
                 check_ocsp "${chain_element}" "${elem_number}"
                 record_timing "ocsp-${elem_number}" "${phase_start}"
