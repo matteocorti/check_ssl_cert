@@ -213,8 +213,8 @@ Options:
       --no-tls1_3                  Disable TLS version 1.3
       --not-issued-by issuer       Check that the issuer of the certificate
                                    does not match the given pattern
-      --not-valid-longer-than days Critical if the certificate validity is
-                                   longer than the specified period
+      --not-valid-longer-than days Critical if any checked certificate has
+                                   more than this many days remaining
    -o,--org org                    Pattern to match the organization of the
                                    certificate
       --ocsp-critical hours        Minimum number of hours an OCSP response
@@ -282,8 +282,7 @@ Options:
                                    description of what each level means
    -s,--selfsigned                 Allow self-signed certificates
       --serial serialnum           Pattern to match the serial number
-      --skip-element number        Skip checks on the Nth cert element (can
-                                   be specified multiple times)
+      --skip-element number        Skip certificate N (1-based, repeatable)
       --sni name                   Set the TLS SNI (Server Name Indication)
                                    extension in the ClientHello message to
                                    'name'

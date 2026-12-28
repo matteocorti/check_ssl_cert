@@ -1,3 +1,19 @@
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (list_contains, check_endpoint): Match chain
+        positions and common names as literal, complete lines.
+        (parse_command_line_options): Validate and normalize skip indices.
+        Share the duplicate flag for --days and --warning.
+        (days_to_seconds): Treat padded values as decimal and truncate
+        fractional seconds for OpenSSL.
+        (hours_until, check_cert_end_date): Use seconds for CRL expiration
+        and compare each certificate against --not-valid-longer-than.
+        * test/unit_tests.sh: Cover exact matching, repeated skips,
+        numeric conversions, duplicate arguments, CRLs and chain limits.
+        * README.md, check_ssl_cert.1: Clarify chain options.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.107.3.
+
 2026-12-27  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert (fetch_issuer_cert): Let curl select the address

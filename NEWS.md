@@ -1,5 +1,9 @@
 # News
 
+* 2026-12-28 Version 2.107.3
+  * Fixed exact matching of skipped chain positions and certificate common names.
+  * Corrected CRL expiration near the update time and checked `--not-valid-longer-than` separately for each certificate.
+  * Fixed fractional and zero-padded day thresholds and duplicate handling for `--days` and `--warning`.
 * 2026-12-27 Version 2.107.2
   * Fixed OCSP checks with `-4` or `-6` when the CA issuer certificate is only available over the other IP version (#591).
 * 2026-12-27 Version 2.107.1

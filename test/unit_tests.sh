@@ -1508,6 +1508,12 @@ testSkipElementDate() {
     EXIT_CODE=$?
 
     assertEquals "end date of the skipped element in the output" 0 "${EXIT_CODE}"
+
+    # Skipping 10 must leave element 1 active. Skip the second by its padded index.
+    result=$(${SCRIPT} -f "${CHAIN}" --skip-element 10 --skip-element 02 --selfsigned --allow-empty-san --ignore-sig-alg --warning 40 --critical 0.001)
+    assertEquals "only the short certificate should warn: ${result}" 1 $?
+    assertContains "${result}" 'days_chain_elem1='
+    assertNotContains "${result}" 'days_chain_elem2='
 }
 
 testChainFail() {
@@ -1553,6 +1559,38 @@ testDirectoryAsAFile() {
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
+testExpirationConversions() {
+    assertEquals 'decimal 08' 691200 "$(days_to_seconds 08)"
+    assertEquals 'decimal 010' 864000 "$(days_to_seconds 010)"
+    assertEquals 'fractional seconds' 86 "$(days_to_seconds 0.001)"
+    assertEquals 'zero' 0 "$(days_to_seconds 000)"
+}
+
+testExactChainMatches() {
+    list_contains '10' 1
+    assertEquals 'element 10 must not skip 1' 1 $?
+    list_contains '10
+2' 2
+    assertEquals 'repeated skip' 0 $?
+    list_contains 'a-b.example.org' 'a.b.example.org'
+    assertEquals 'literal CN' 1 $?
+    list_contains '*.example.org' '*.example.org'
+    assertEquals 'literal wildcard' 0 $?
+}
+
+testExpirationArguments() (
+    unset UNIT_TEST
+    for args in '--days 30 --warning 31' '--warning 31 --days 30' '--skip-element 0' '--skip-element bad'; do
+        # shellcheck disable=SC2086
+        result=$(${SCRIPT} -H localhost ${args} 2>&1)
+        assertEquals "${args}" 3 $? || exit 1
+        case "${result}" in
+        *'only once'* | *'positive integer'*) ;;
+        *) fail "${result}"; exit 1 ;;
+        esac
+    done
+)
+
 # Keep the clock deterministic while exercising the real threshold checks.
 # Subshells isolate the clock and OpenSSL stubs from other tests.
 # Variables and function stubs are consumed by the sourced plugin.
@@ -1567,12 +1605,13 @@ testPercentageThresholds() (
     extract_cert_attribute() {
         case "$1" in
         cn) echo 'test certificate' ;;
-        enddate) echo "$((remaining_days * 86400))" ;;
+        enddate) echo "$((remaining_days * 86400 + ${extra_seconds:-0}))" ;;
         startdate) echo "$(((remaining_days - lifetime_days) * 86400))" ;;
         *) return 1 ;;
         esac
     }
     hours_until() {
+        now=0
         DATE_SECONDS=$1
         HOURS_UNTIL=$((DATE_SECONDS / 3600))
     }
@@ -1583,6 +1622,30 @@ testPercentageThresholds() (
         echo "$1"
         exit 3
     }
+
+    # The first element expires earlier than the second.
+    OPENSSL_COMMAND=x509
+    NOT_VALID_LONGER_THAN=30
+    WARNING_DAYS=0
+    CRITICAL_DAYS=0
+    WARNING_SECONDS=0
+    CRITICAL_SECONDS=0
+    lifetime_days=100
+    remaining_days=15
+    check_cert_end_date 'short' 1
+    assertEquals 'short element' 0 $? || exit 1
+    remaining_days=31
+    check_cert_end_date 'long' 2
+    assertEquals 'long element' 2 $? || exit 1
+    NOT_VALID_LONGER_THAN=''
+
+    # A CRL with less than one hour left is still valid at precision zero.
+    OPENSSL_COMMAND=crl
+    remaining_days=0
+    extra_seconds=1800
+    check_cert_end_date 'short CRL' 1
+    assertEquals 'unexpired CRL' 0 $? || exit 1
+    extra_seconds=0
 
     for OPENSSL_COMMAND in x509 crl; do
         # lifetime, remaining, warning, critical, expected status, resolved days
