@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.109.0
+VERSION=2.109.1
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -317,7 +317,7 @@ usage() {
     echo "                                   after the leaf. Defaults to --critical."
     echo "      --check-chain                Warn on an unnecessary root certificate."
     echo "                                   Conflicting duplicates remain critical."
-    echo "      --check-ciphers grade        Check the offered ciphers"
+    echo "      --check-ciphers grade        Check the offered ciphers (requires nmap)"
     echo "      --check-ciphers-warnings     Critical if nmap reports a warning for an"
     echo "                                   offered cipher"
     echo "      --check-http-headers         Check the HTTP headers for best practices"

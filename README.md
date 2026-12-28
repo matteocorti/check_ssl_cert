@@ -48,7 +48,7 @@ Options:
                                    after the leaf. Defaults to --critical.
       --check-chain                Warn on an unnecessary root certificate.
                                    Conflicting duplicates remain critical.
-      --check-ciphers grade        Check the offered ciphers
+      --check-ciphers grade        Check the offered ciphers (requires nmap)
       --check-ciphers-warnings     Critical if nmap reports a warning for an
                                    offered cipher
       --check-http-headers         Check the HTTP headers for best practices
@@ -492,6 +492,14 @@ check\_ssl\_cert requires [```expect```](http://en.wikipedia.org/wiki/Expect) or
 check\_ssl\_cert supports the servername TLS extension in ```ClientHello```
 if the installed OpenSSL version provides it. This is needed if you
 are checking a server with virtual hosts.
+
+## Cipher checks
+
+Explicit `--check-ciphers` and `--check-ciphers-warnings` return UNKNOWN if
+nmap is missing or disabled, including with `--assume-online`. If only
+`--all` or `--all-local` enables these checks, the plugin skips them when
+nmap is unavailable. With a proxy, cipher checks still return CRITICAL
+unless you specify `--nmap-with-proxy`.
 
 ## SSL Labs
 

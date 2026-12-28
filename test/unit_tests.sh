@@ -1013,10 +1013,24 @@ testCheckCiphersWithoutNmap() {
         assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
     done
 
-    # --all-local was not a request for the ciphers checks in particular
-    # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --all-local 2>&1)
-    assertNotContains "--all-local must work without nmap" "${OUTPUT}" "require nmap"
+    # Keep --all offline while allowing both presets to reach the cipher check.
+    create_temporary_test_file
+    LABS_CURL=${TEMPFILE}
+    cat >"${LABS_CURL}" <<'EOF_CURL'
+#!/bin/sh
+case "$1" in
+    --manual) echo --proxy ;;
+    *) echo '{"status":"READY","endpoints":[{"grade":"A"}]}' ;;
+esac
+EOF_CURL
+    chmod +x "${LABS_CURL}"
+    for OPTION in --all-local --all; do
+        # shellcheck disable=SC2086
+        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} -v --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --ignore-http-headers --curl-bin "${LABS_CURL}" "${OPTION}" 2>&1)
+        EXIT_CODE=$?
+        assertEquals "${OPTION} without nmap: ${OUTPUT}" "${NAGIOS_OK}" "${EXIT_CODE}"
+        assertContains "${OPTION} must reach the cipher check" "${OUTPUT}" "nmap disabled: cannot check ciphers"
+    done
 
 }
 

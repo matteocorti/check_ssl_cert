@@ -1,3 +1,13 @@
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * test/unit_tests.sh (testCheckCiphersWithoutNmap): Disable HTTP
+        header checks for the file fixture and mock SSL Labs. Verify that
+        --all and --all-local reach the cipher check and return OK.
+        * README.md, check_ssl_cert, check_ssl_cert.1, utils/help.txt:
+        Document the nmap requirement for explicit cipher checks.
+        * VERSION, CITATION.cff, check_ssl_cert.spec, NEWS.md,
+        RELEASE_NOTES.md: Prepare release 2.109.1.
+
 2026-12-28  Claude  <noreply@anthropic.com>
 
         * check_ssl_cert (check_endpoint): Return UNKNOWN when

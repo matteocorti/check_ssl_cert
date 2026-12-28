@@ -13,7 +13,7 @@
 --critical-chain value;after the leaf. Defaults to --critical.
 --check-chain;Warn on an unnecessary root certificate.
 --check-chain;Conflicting duplicates remain critical.
---check-ciphers grade;Check the offered ciphers
+--check-ciphers grade;Check the offered ciphers (requires nmap)
 --check-ciphers-warnings;Critical if nmap reports a warning for an
 --check-ciphers-warnings;offered cipher
 --check-http-headers;Check the HTTP headers for best practices

@@ -1,5 +1,7 @@
 # News
 
+* 2026-12-28 Version 2.109.1
+  * Explicit `--check-ciphers` and `--check-ciphers-warnings` now return UNKNOWN when nmap is missing or disabled (#597). The `--all` and `--all-local` presets still work without nmap.
 * 2026-12-28 Version 2.109.0
   * Fixed skipped revocation checks, chain selection, duplicate handling and maximum validity rounding.
   * Added strict CRL and OCSP checks and verified OCSP stapling (requires OpenSSL 3.6 or later for stapling).

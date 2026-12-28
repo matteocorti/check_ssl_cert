@@ -1,7 +1,7 @@
 .\" Process this file with
 .\" groff -man -Tascii check_ssl_cert.1
 .\"
-.TH "check_ssl_cert" 1 "December, 2026" "2.109.0" "USER COMMANDS"
+.TH "check_ssl_cert" 1 "December, 2026" "2.109.1" "USER COMMANDS"
 .SH NAME
 check_ssl_cert \- checks the validity of X.509 certificates
 .SH SYNOPSIS
@@ -61,7 +61,7 @@ Critical threshold for chain elements after the leaf. Defaults to --critical. Us
 Warn on an unnecessary root certificate. Conflicting duplicates remain critical.
 .TP
 .BR "   --check-ciphers" " grade"
-Check the offered ciphers
+Check the offered ciphers (requires nmap)
 .TP
 .BR "   --check-ciphers-warnings"
 Critical if nmap reports a warning for an offered cipher
@@ -516,6 +516,10 @@ Signature algorithm selection: force RSA certificate
 Apply the OpenSSL security level to TLS and certificate files. Level 2 rejects RSA keys shorter than 2048 bits. See SSL_CTX_set_security_level(3) for a description of what each level means.
 Certificate files require OpenSSL verify support for -auth_level.
 Use --check-ciphers to grade the cipher suites offered by a server.
+Explicit --check-ciphers and --check-ciphers-warnings return UNKNOWN if
+nmap is missing or disabled. Checks enabled only by --all or --all-local
+are skipped in that case. Using a proxy without --nmap-with-proxy still
+results in CRITICAL for cipher checks.
 .TP
 .BR "-s,--selfsigned"
 Allow self-signed certificates
