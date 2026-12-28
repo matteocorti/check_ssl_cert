@@ -1,4 +1,4 @@
-%global version          2.107.2
+%global version          2.110.1
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,24 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.110.1-0
+- Respect OCSP nextUpdate and support stricter age limits
+
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.110.0-0
+- Handle OCSP response headings, add legacy stapling and improve diagnostics
+
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.109.1-0
+- Return UNKNOWN when explicit cipher checks cannot run without nmap
+
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.109.0-0
+- Updated to 2.109.0
+
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.108.0-0
+- Updated to 2.108.0
+
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.107.3-0
+- Updated to 2.107.3
+
 * Sun Dec 27 2026 Matteo Corti <matteo@corti.li> - 2.107.2-0
 - Updated to 2.107.2
 

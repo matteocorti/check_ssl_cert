@@ -210,6 +210,8 @@ cleanupTestSuite() {
 }
 
 oneTimeSetUp() {
+    # shellcheck source=test/assertions.sh
+    . ./assertions.sh
     TEST_SERVER_PID=""
     # constants
 
@@ -518,21 +520,21 @@ testNotLongerValidThan() {
 
 testDERCert() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./der.cer --ignore-sct --ignore-exp --allow-empty-san -s
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./der.cer --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --allow-empty-san -s
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testDERCertURI() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f "file://${PWD}/der.cer" --ignore-sct --ignore-exp --allow-empty-san -s
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f "file://${PWD}/der.cer" --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --allow-empty-san -s
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testDERCertSymbolicLink() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./derlink.cer --ignore-sct --ignore-exp --allow-empty-san -s
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./derlink.cer --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --allow-empty-san -s
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -574,7 +576,8 @@ EOF
             # The CA may only support the other address family (#591).
             for url in "$@"; do
                 case "${url}" in
-                -4|-6) return 7 ;;
+                -4 | -6) return 7 ;;
+                *) : ;;
                 esac
             done
             [ "${scenario}" != offline ] || return 6
@@ -671,7 +674,7 @@ testCertificateWithEmptySAN() {
     CERT=$(createSelfSignedCertificate 30)
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp -m localhost
+    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp --ignore-ocsp --ignore-crl -m localhost
     EXIT_CODE=$?
 
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
@@ -682,7 +685,7 @@ testCertificateWithEmptySANFail() {
     CERT=$(createSelfSignedCertificate 30)
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp -m wrong.com
+    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp --ignore-ocsp --ignore-crl -m wrong.com
     EXIT_CODE=$?
 
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
@@ -991,10 +994,43 @@ testRequireNoTlsWithoutNmap() {
     # silently succeed. --assume-online disables nmap deterministically,
     # independently of whether nmap is installed on the test system.
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
     EXIT_CODE=$?
     assertEquals "--require-no-tls1 without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
     assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
+
+}
+
+testCheckCiphersWithoutNmap() {
+
+    # --assume-online disables nmap (see testRequireNoTlsWithoutNmap). Without
+    # --nmap-with-proxy a configured proxy gives a different error.
+    for OPTION in '--check-ciphers A' '--check-ciphers-warnings'; do
+        # shellcheck disable=SC2086
+        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct ${OPTION} 2>&1)
+        EXIT_CODE=$?
+        assertEquals "${OPTION} without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
+        assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
+    done
+
+    # Keep --all offline while allowing both presets to reach the cipher check.
+    create_temporary_test_file
+    LABS_CURL=${TEMPFILE}
+    cat >"${LABS_CURL}" <<'EOF_CURL'
+#!/bin/sh
+case "$1" in
+    --manual) echo --proxy ;;
+    *) echo '{"status":"READY","endpoints":[{"grade":"A"}]}' ;;
+esac
+EOF_CURL
+    chmod +x "${LABS_CURL}"
+    for OPTION in --all-local --all; do
+        # shellcheck disable=SC2086
+        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} -v --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --ignore-http-headers --curl-bin "${LABS_CURL}" "${OPTION}" 2>&1)
+        EXIT_CODE=$?
+        assertEquals "${OPTION} without nmap: ${OUTPUT}" "${NAGIOS_OK}" "${EXIT_CODE}"
+        assertContains "${OPTION} must reach the cipher check" "${OUTPUT}" "nmap disabled: cannot check ciphers"
+    done
 
 }
 
@@ -1400,7 +1436,7 @@ testMaximumValidityIgnored() {
 
 testChainOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1467,6 +1503,173 @@ testTDSWithoutMemoryBIO() {
     assertEquals "TDS fallback must retrieve the server certificate" 0 "$?"
 }
 
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testCheckendFailure() (
+    CHECKEND_BUGGY_CHECKED=1
+    unknown() { exit 3; }
+    (checkend "$(cat corti.li.pem)" 0)
+    assertEquals 'expired certificate' 1 $? || exit 1
+    (checkend 'invalid input' 0)
+    assertEquals 'malformed certificate is UNKNOWN' 3 $? || exit 1
+)
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testDirectOCSPFreshness() (
+    hours_until() {
+        now=200000
+        DATE_SECONDS=$((now - age))
+    }
+    this_update='    This Update: Dec 25 15:05:18 2026 GMT'
+    dated="${this_update}
+    Next Update: Jan  1 15:05:17 2027 GMT"
+    OCSP_MAX_AGE_SECONDS=''
+    age=172800
+    ocsp_status_fresh "${dated}"
+    assertEquals "valid multi-day response" 0 "$?"
+    ocsp_status_fresh "${this_update}"
+    assertEquals "stale without nextUpdate" 1 "$?"
+    age=86400
+    ocsp_status_fresh "${this_update}"
+    assertEquals "24-hour boundary" 0 "$?"
+    OCSP_MAX_AGE_SECONDS=3600
+    ocsp_status_fresh "${dated}"
+    assertEquals "explicit limit" 1 "$?"
+    age=3600
+    ocsp_status_fresh "${dated}"
+    assertEquals "explicit boundary" 0 "$?"
+    age=86401
+    OCSP_MAX_AGE_SECONDS=172800
+    ocsp_status_fresh "${this_update}"
+    assertEquals "fallback cannot be extended" 1 "$?"
+    ocsp_status_fresh ''
+    assertEquals "missing thisUpdate" 1 "$?"
+)
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testStapledStatus() (
+    create_temporary_test_file
+    CERT=${TEMPFILE}
+    create_temporary_test_file
+    OCSP_RESPONSE_TMP=${TEMPFILE}
+    trap 'rm -f "${CERT}" "${OCSP_RESPONSE_TMP}"' EXIT
+    SERIAL=002A
+    hours_until() {
+        now=100
+        case "$1" in
+        *2025*) DATE_SECONDS=50 ;;
+        *2028*) DATE_SECONDS=200 ;;
+        *) DATE_SECONDS='' ;;
+        esac
+        HOURS_UNTIL=0
+    }
+    prepend_critical_message() { verdict=critical; }
+    append_warning_message() { verdict=warning; }
+    for scenario in good plural data plural_revoked revoked unknown expired future malformed missing mismatch warning critical; do
+        this=2025
+        next=2028
+        serial=2A
+        state=good
+        want=critical
+        verdict=ok
+        OCSP_CRITICAL=''
+        OCSP_WARNING=''
+        case "${scenario}" in
+        good | plural | data) want=ok ;;
+        plural_revoked) state=revoked ;;
+        revoked | unknown) state=${scenario} ;;
+        expired) next=2025 ;;
+        future) this=2028 ;;
+        malformed) next=bad ;;
+        missing) next='' ;;
+        mismatch) serial=2B ;;
+        warning)
+            OCSP_WARNING=1
+            OCSP_WARNING_SECONDS=110
+            want=warning
+            ;;
+        critical)
+            OCSP_CRITICAL=1
+            OCSP_CRITICAL_SECONDS=110
+            ;;
+        *) exit 1 ;;
+        esac
+        {
+            case "${scenario}" in
+            plural*) echo 'OCSP responses: ' ;;
+            data) echo 'OCSP Response Data:' ;;
+            *) echo 'OCSP response:' ;;
+            esac
+            echo '    OCSP Response Status: successful (0x0)'
+            echo "    Serial Number: ${serial}"
+            echo "    Cert Status: ${state}"
+            echo "    This Update: Jan  1 00:00:00 ${this} GMT"
+            # The update is deliberately beyond the former 17-line limit.
+            awk 'BEGIN {for(i=0;i<20;i++) print ""}'
+            if [ -n "${next}" ]; then echo "    Next Update: Jan  1 00:00:00 ${next} GMT"; fi
+            echo '---'
+        } >"${CERT}"
+        check_staple
+        assertEquals "staple ${scenario}" "${want}" "${verdict}" || exit 1
+    done
+)
+
+testExtendedChecks() {
+    if command -v python3 >/dev/null && "${OPENSSL}" version | grep -Eq '^OpenSSL [34][.]'; then
+        OPENSSL="${OPENSSL}" python3 ./extended_checks.py
+        assertEquals 'offline certificate and revocation checks' 0 "$?"
+    else
+        echo 'Extended signed fixtures require Python 3 and OpenSSL 3 or 4'
+    fi
+}
+
+testChainThresholds() {
+    createTestChain rsa rsa rsa
+    set -- -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct --ignore-ocsp --ignore-crl
+    output=$("${SCRIPT}" "$@" --warning 25% --critical 10% --warning-chain 30 --critical-chain 15)
+    assertEquals "mixed thresholds: ${output}" "${NAGIOS_OK}" "$?"
+    assertContains "leaf percentages" "${output}" ';22.50000000;9.00000000;;'
+    assertContains "chain days" "${output}" ';30;15;;'
+    assertNotContains "metrics opt-in" "${output}" 'lifetime_chain_elem'
+
+    output=$("${SCRIPT}" "$@" --warning-chain 100 --critical 10% --skip-element 2)
+    assertEquals "root warning: ${output}" "${NAGIOS_WARNING}" "$?"
+    assertContains "inherited critical" "${output}" ';100;9.00000000;;'
+    assertContains "original index" "${output}" 'element 3 (test-root)'
+    assertNotContains "skipped intermediate" "${output}" 'days_chain_elem2'
+
+    output=$("${SCRIPT}" "$@" --last-element-only --critical-chain 100 --warning 101)
+    assertEquals "inherited warning: ${output}" "${NAGIOS_CRITICAL}" "$?"
+    assertContains "last element thresholds" "${output}" ';101;100;;'
+
+    output=$("${SCRIPT}" "$@" --first-element-only --warning-chain 100 --critical-chain 100)
+    assertEquals "no override for leaf: ${output}" "${NAGIOS_OK}" "$?"
+    output=$("${SCRIPT}" "$@" --warning-chain 10% --critical-chain 15)
+    assertEquals "inverted mixed chain thresholds: ${output}" "${NAGIOS_UNKNOWN}" "$?"
+    assertContains "identify invalid element" "${output}" 'element 2'
+    output=$("${SCRIPT}" "$@" --warning-chain 25% --critical-chain 10% --element 2)
+    assertEquals "percentage chain: ${output}" "${NAGIOS_OK}" "$?"
+    assertContains "chain percentages" "${output}" ';22.50000000;9.00000000;;'
+}
+
+testLifetimePercentage() {
+    createTestChain rsa rsa rsa
+    set -- -f "${CHAIN}" --rootcert-file "${ROOT}" --ignore-sct --ignore-ocsp --ignore-crl --lifetime-percentage --skip-element 2
+    output=$("${SCRIPT}" "$@")
+    assertEquals "percentage data: ${output}" "${NAGIOS_OK}" "$?"
+    assertContains "leaf lifetime" "${output}" 'lifetime_chain_elem1=100.00%'
+    assertContains "root lifetime" "${output}" 'lifetime_chain_elem3=100.00%'
+    assertNotContains "skipped element" "${output}" 'lifetime_chain_elem2'
+    output=$("${SCRIPT}" "$@" --no-perf)
+    assertNotContains "performance disabled" "${output}" 'lifetime_chain_elem'
+    output=$("${SCRIPT}" "$@" --prometheus --warning-chain 100)
+    assertEquals "warning metrics: ${output}" "${NAGIOS_WARNING}" "$?"
+    assertContains "metric type" "${output}" '# TYPE cert_lifetime_percent_chain_elem gauge'
+    assertContains "root metric" "${output}" 'cert_lifetime_percent_chain_elem{cn="localhost", element="3"} 100.00'
+    assertNotContains "skipped metric" "${output}" 'element="2"'
+    assertEquals 'label escaping' 'a\"b\\c\nd' "$(prometheus_label 'a"b\c
+d')"
+}
+
 testLastElementOnly() {
     createTestChain rsa rsa rsa
     # Reissue the leaf with a shorter lifetime than either CA.
@@ -1508,18 +1711,24 @@ testSkipElementDate() {
     EXIT_CODE=$?
 
     assertEquals "end date of the skipped element in the output" 0 "${EXIT_CODE}"
+
+    # Skipping 10 must leave element 1 active. Skip the second by its padded index.
+    result=$(${SCRIPT} -f "${CHAIN}" --skip-element 10 --skip-element 02 --selfsigned --allow-empty-san --ignore-sig-alg --warning 40 --critical 0.001)
+    assertEquals "only the short certificate should warn: ${result}" 1 $?
+    assertContains "${result}" 'days_chain_elem1='
+    assertNotContains "${result}" 'days_chain_elem2='
 }
 
 testChainFail() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --allow-empty-san --ignore-sct --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
 testChainFailIgnored() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --ignore-incomplete-chain --allow-empty-san --ignore-sct --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --ignore-incomplete-chain --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1527,7 +1736,7 @@ testChainFailIgnored() {
 testJavaKeyStore1() {
     if [ -n "${KEYTOOL}" ]; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} --file ./keystore.jks --password changeit --jks-alias google-com --ignore-incomplete-chain --ignore-exp
+        ${SCRIPT} ${TEST_DEBUG} --file ./keystore.jks --password changeit --jks-alias google-com --ignore-incomplete-chain --ignore-exp --ignore-ocsp --ignore-crl
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -1553,6 +1762,40 @@ testDirectoryAsAFile() {
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
+testExpirationConversions() {
+    assertEquals 'decimal 08' 691200 "$(days_to_seconds 08)"
+    assertEquals 'decimal 010' 864000 "$(days_to_seconds 010)"
+    assertEquals 'fractional seconds' 86 "$(days_to_seconds 0.001)"
+    assertEquals 'zero' 0 "$(days_to_seconds 000)"
+}
+
+testExactChainMatches() {
+    list_contains '10' 1
+    assertEquals 'element 10 must not skip 1' 1 $?
+    list_contains '10
+2' 2
+    assertEquals 'repeated skip' 0 $?
+    list_contains 'a-b.example.org' 'a.b.example.org'
+    assertEquals 'literal CN' 1 $?
+    list_contains '*.example.org' '*.example.org'
+    assertEquals 'literal wildcard' 0 $?
+}
+
+testExpirationArguments() (
+    unset UNIT_TEST
+    for args in '--days 30 --warning 31' '--warning 31 --days 30' '--skip-element 0' '--skip-element bad'; do
+        # shellcheck disable=SC2086
+        result=$(${SCRIPT} -H localhost ${args} 2>&1)
+        assertEquals "${args}" 3 $? || exit 1
+        case "${result}" in
+        *'only once'* | *'positive integer'*) ;;
+        *)
+            fail "${result}"; exit 1
+            ;;
+        esac
+    done
+)
+
 # Keep the clock deterministic while exercising the real threshold checks.
 # Subshells isolate the clock and OpenSSL stubs from other tests.
 # Variables and function stubs are consumed by the sourced plugin.
@@ -1567,12 +1810,13 @@ testPercentageThresholds() (
     extract_cert_attribute() {
         case "$1" in
         cn) echo 'test certificate' ;;
-        enddate) echo "$((remaining_days * 86400))" ;;
+        enddate) echo "$((remaining_days * 86400 + ${extra_seconds:-0}))" ;;
         startdate) echo "$(((remaining_days - lifetime_days) * 86400))" ;;
         *) return 1 ;;
         esac
     }
     hours_until() {
+        now=0
         DATE_SECONDS=$1
         HOURS_UNTIL=$((DATE_SECONDS / 3600))
     }
@@ -1583,6 +1827,30 @@ testPercentageThresholds() (
         echo "$1"
         exit 3
     }
+
+    # The first element expires earlier than the second.
+    OPENSSL_COMMAND=x509
+    NOT_VALID_LONGER_THAN=30
+    WARNING_DAYS=0
+    CRITICAL_DAYS=0
+    WARNING_SECONDS=0
+    CRITICAL_SECONDS=0
+    lifetime_days=100
+    remaining_days=15
+    check_cert_end_date 'short' 1
+    assertEquals 'short element' 0 $? || exit 1
+    remaining_days=31
+    check_cert_end_date 'long' 2
+    assertEquals 'long element' 2 $? || exit 1
+    NOT_VALID_LONGER_THAN=''
+
+    # A CRL with less than one hour left is still valid at precision zero.
+    OPENSSL_COMMAND=crl
+    remaining_days=0
+    extra_seconds=1800
+    check_cert_end_date 'short CRL' 1
+    assertEquals 'unexpired CRL' 0 $? || exit 1
+    extra_seconds=0
 
     for OPENSSL_COMMAND in x509 crl; do
         # lifetime, remaining, warning, critical, expected status, resolved days
@@ -1618,6 +1886,32 @@ testPercentageThresholds() (
             assertEquals 'performance thresholds must be numeric days' 1 $? || exit 1
         done
     done
+
+    # Discussion #595: a cross-sign with 396 of 2779 days remaining.
+    OPENSSL_COMMAND=x509
+    lifetime_days=2779
+    remaining_days=396
+    WARNING_DAYS=25%
+    CRITICAL_DAYS=10%
+    LIFETIME_PERCENTAGE=1
+    PERFORMANCE_DATA=''
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'original chain policy' 1 $? || exit 1
+    assertContains 'remaining lifetime' "${PERFORMANCE_DATA}" 'lifetime_chain_elem3=14.25%' || exit 1
+    WARNING_CHAIN_DAYS=30
+    WARNING_CHAIN_SECONDS=$(days_to_seconds 30)
+    CRITICAL_CHAIN_DAYS=15
+    CRITICAL_CHAIN_SECONDS=$(days_to_seconds 15)
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'chain-specific policy' 0 $? || exit 1
+    remaining_days=10
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'chain still monitored' 2 $? || exit 1
+    remaining_days=-1
+    PERFORMANCE_DATA=''
+    check_cert_end_date 'cross-sign' 3
+    assertEquals 'expired cross-sign' 2 $? || exit 1
+    assertContains 'expired lifetime' "${PERFORMANCE_DATA}" 'lifetime_chain_elem3=0.00%' || exit 1
 
     for scenario in '100 10% 20' '200 20 15%'; do
         # shellcheck disable=SC2086
@@ -1687,7 +1981,7 @@ EOF
 testPercentageThresholdsInvalidInput() (
     unset UNIT_TEST
     for threshold in '100.1%' '101%' '-1%' '10%%' '%' 'ten%'; do
-        for option in --warning --critical; do
+        for option in --warning --critical --warning-chain --critical-chain; do
             ${SCRIPT} -H localhost "${option}" "${threshold}"
             assertEquals "invalid threshold: ${option} ${threshold}" 3 $? || exit 1
         done

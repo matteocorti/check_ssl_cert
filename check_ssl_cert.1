@@ -1,7 +1,7 @@
 .\" Process this file with
 .\" groff -man -Tascii check_ssl_cert.1
 .\"
-.TH "check_ssl_cert" 1 "December, 2026" "2.107.2" "USER COMMANDS"
+.TH "check_ssl_cert" 1 "December, 2026" "2.110.1" "USER COMMANDS"
 .SH NAME
 check_ssl_cert \- checks the validity of X.509 certificates
 .SH SYNOPSIS
@@ -51,11 +51,17 @@ Use client certificate to authenticate
 .BR "-c,--critical" " days"
 Minimum number of days a certificate has to be valid to issue a critical status. Can be fractional days, e.g., 0.5, or a percentage of lifetime remaining, e.g. 10%. Default: 15
 .TP
+.BR "   --critical-hours" " hours"
+Set the critical threshold in hours. Replaces --critical. Fractional hours are accepted.
+.TP
+.BR "   --critical-chain" " value"
+Critical threshold for chain elements after the leaf. Defaults to --critical. Use fractional or whole days or a percentage of each certificate lifetime.
+.TP
 .BR "   --check-chain"
 Warn on an unnecessary root certificate. Conflicting duplicates remain critical.
 .TP
 .BR "   --check-ciphers" " grade"
-Check the offered ciphers
+Check the offered ciphers (requires nmap)
 .TP
 .BR "   --check-ciphers-warnings"
 Critical if nmap reports a warning for an offered cipher
@@ -251,7 +257,7 @@ Ignore CRLs
 Ignore too small DH keys
 .TP
 .BR "   --ignore-exp"
-Ignore expiration date
+Ignore expiration date. CRL and OCSP checks remain enabled unless explicitly disabled.
 .TP
 .BR "   --ignore-http-headers"
 Ignore checks on HTTP headers with --all and --all-local
@@ -307,6 +313,9 @@ Initialize the host cache
 .BR "   --issuer-cert-cache" " dir"
 Directory where to store issuer certificates cache
 .TP
+.BR "   --json"
+Print a JSON report using Python 3. Includes status, exit code, output, chain and available performance metrics.
+.TP
 .BR "   --jks-alias" " alias"
 Alias name of the Java KeyStore entry (requires --file)
 .TP
@@ -322,6 +331,9 @@ This may be an intermediate CA if the server omits the root.
 Hostname and trust checks still apply. Cannot be combined with
 --first-element-only, --element or --skip-element.
 .TP
+.BR "   --lifetime-percentage"
+Report remaining lifetime percentages in performance data and Prometheus. Values range from 0 to 100 with two decimal places.
+.TP
 .BR "   --long-output" " list"
 Append the specified comma separated (no spaces) list of attributes to the plugin output on additional lines.
 Valid attributes are: enddate, startdate, subject, issuer, modulus, serial, hash, email, ocsp_uri and fingerprint. 'all' will include all the available attributes.
@@ -330,6 +342,9 @@ Valid attributes are: enddate, startdate, subject, issuer, modulus, serial, hash
 Pattern to match the CN or AltName (can be specified multiple times)
 For an IP target, explicit matches replace
 the automatic IP address check.
+.TP
+.BR "   --minimum-validity" " days"
+Minimum total leaf lifetime in days. Checks the interval from issuance to expiration, independently of remaining time.
 .TP
 .BR "   --maximum-validity" " [days]"
 The maximum validity of the certificate must not exceed 'days' (default 397). This check is automatic for HTTPS
@@ -374,13 +389,19 @@ Disable TLS version 1.2
 Check that the issuer of the certificate does not match the given pattern
 .TP
 .BR "   --not-valid-longer-than" " days"
-Critical if the certificate validity is longer than the specified period
+Critical if any checked certificate has more than this many days remaining.
 .TP
 .BR "-o,--org" " org"
 Pattern to match the organization of the certificate
 .TP
 .BR "   --ocsp-critical" " hours"
 Minimum number of hours an OCSP response has to be valid to issue a critical status
+.TP
+.BR "   --ocsp-max-age" " hours"
+Limit status age with --require-ocsp. Age is measured from thisUpdate.
+Fractional hours are allowed (minimum one second). By default, nextUpdate
+determines expiry. Without nextUpdate the maximum age is 24 hours.
+This option can only shorten those limits. Use 24 for the previous policy.
 .TP
 .BR "    --ocsp-warning" " hours"
 Minimum number of hours an OCSP response has to be valid to issue a warning status
@@ -450,8 +471,20 @@ Critical if TLS 1.1 is offered
 .BR "   --require-no-tls1_2"
 Critical if TLS 1.2 is offered
 .TP
+.BR "   --only-element" " number"
+Check just certificate N (1-based). Applies to issuer, expiry and revocation checks. Leaf identity and trust checks still apply.
+.TP
+.BR "   --require-crl"
+Require a verified CRL per certificate. Applies to every selected certificate, including a selected root.
+.TP
+.BR "   --require-ocsp"
+Require a verified good OCSP response. Checks the responder for each selected certificate. Incompatible with ignored OCSP errors. Does not require OpenSSL 3.6. Use -v for failure details.
+.TP
 .BR "   --require-ocsp-stapling"
-Require OCSP stapling
+Require OCSP stapling with signature verification by s_client -ocsp_check_leaf (OpenSSL 3.6 or later). Missing, stale or inconclusive staples fail. Unsupported clients return UNKNOWN.
+.TP
+.BR "   --require-ocsp-stapling-legacy"
+Skip staple signature verification. Check the stapled leaf serial, status and dates without OCSP signature verification. Mutually exclusive with verified stapling. Never selected automatically.
 .TP
 .BR "    --require-purpose" " usage"
 Require the specified key usage (can be specified more then once)
@@ -492,6 +525,10 @@ Signature algorithm selection: force RSA certificate
 Apply the OpenSSL security level to TLS and certificate files. Level 2 rejects RSA keys shorter than 2048 bits. See SSL_CTX_set_security_level(3) for a description of what each level means.
 Certificate files require OpenSSL verify support for -auth_level.
 Use --check-ciphers to grade the cipher suites offered by a server.
+Explicit --check-ciphers and --check-ciphers-warnings return UNKNOWN if
+nmap is missing or disabled. Checks enabled only by --all or --all-local
+are skipped in that case. Using a proxy without --nmap-with-proxy still
+results in CRITICAL for cipher checks.
 .TP
 .BR "-s,--selfsigned"
 Allow self-signed certificates
@@ -499,8 +536,14 @@ Allow self-signed certificates
 .BR "   --serial" " serialnum"
 Pattern to match the serial number
 .TP
+.BR "   --show-chain"
+Show the entire delivered chain. Display subjects, issuers and both validity dates in delivery order.
+.TP
+.BR "   --show-timings"
+Show phase timings in milliseconds. Includes DNS, TLS or file loading, revocation and total elapsed time.
+.TP
 .BR "--skip-element" " number"
-Skip checks on the Nth cert element (can be specified multiple times)
+Skip certificate N (1-based, repeatable). Repeat the option to skip multiple certificates.
 .TP
 .BR "   --sni" " name"
 Set the TLS SNI (Server Name Indication) extension in the ClientHello message to 'name'
@@ -551,6 +594,15 @@ Version
 .TP
 .BR "-w,--warning" " days"
 Minimum number of days a certificate has to be valid to issue a warning status. Can be fractional days, e.g., 0.5, or a percentage of lifetime remaining, e.g. 10%. Default: 20
+.TP
+.BR "   --warning-hours" " hours"
+Set the warning threshold in hours. Replaces --warning. Fractional hours are accepted.
+.TP
+.BR "   --warning-remaining-seconds" " seconds"
+Set the warning threshold in seconds. Replaces --warning. The critical threshold must not exceed the warning threshold.
+.TP
+.BR "   --warning-chain" " value"
+Warning threshold for chain elements after the leaf. Defaults to --warning. Use fractional or whole days or a percentage of each certificate lifetime.
 .TP
 .BR "   --xmpphost" " name"
 Specify the host for the 'to' attribute of the stream element

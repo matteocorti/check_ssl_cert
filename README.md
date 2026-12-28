@@ -43,9 +43,12 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 15
+      --critical-hours hours       Set the critical threshold in hours
+      --critical-chain value       Critical threshold for chain elements
+                                   after the leaf. Defaults to --critical.
       --check-chain                Warn on an unnecessary root certificate.
                                    Conflicting duplicates remain critical.
-      --check-ciphers grade        Check the offered ciphers
+      --check-ciphers grade        Check the offered ciphers (requires nmap)
       --check-ciphers-warnings     Critical if nmap reports a warning for an
                                    offered cipher
       --check-http-headers         Check the HTTP headers for best practices
@@ -173,6 +176,7 @@ Options:
       --init-host-cache            Initialize the host cache
       --issuer-cert-cache dir      Directory where to store issuer
                                    certificates cache
+      --json                       Print a JSON report using Python 3
       --jks-alias alias            Alias name of the Java KeyStore entry
                                    (requires --file)
    -K,--clientkey path             Use client certificate key to authenticate
@@ -180,6 +184,8 @@ Options:
                                    https://www.ssllabs.com/about/terms.html)
       --last-element-only          Check only the last certificate in the
                                    delivered chain
+      --lifetime-percentage        Report remaining lifetime percentages
+                                   in performance data and Prometheus.
       --long-output list           Append the specified comma separated (no
                                    spaces) list of attributes to the plugin
                                    output on additional lines
@@ -193,6 +199,7 @@ Options:
                                    (can be specified multiple times)
                                    For an IP target, explicit matches replace
                                    the automatic IP address check.
+      --minimum-validity days      Minimum total leaf lifetime in days
       --maximum-validity [days]    The maximum validity of the certificate
                                    must not exceed 'days' (default 397)
                                    This check is automatic for HTTPS
@@ -213,12 +220,13 @@ Options:
       --no-tls1_3                  Disable TLS version 1.3
       --not-issued-by issuer       Check that the issuer of the certificate
                                    does not match the given pattern
-      --not-valid-longer-than days Critical if the certificate validity is
-                                   longer than the specified period
+      --not-valid-longer-than days Critical if any checked certificate has
+                                   more than this many days remaining
    -o,--org org                    Pattern to match the organization of the
                                    certificate
       --ocsp-critical hours        Minimum number of hours an OCSP response
                                    has to be valid to issue a critical status
+      --ocsp-max-age hours         Limit status age with --require-ocsp
       --ocsp-warning hours         Minimum number of hours an OCSP response
                                    has to be valid to issue a warning status
       --openssl path               Path of the openssl binary to be used
@@ -261,7 +269,11 @@ Options:
       --require-no-tls1            Critical if TLS 1 is offered
       --require-no-tls1_1          Critical if TLS 1.1 is offered
       --require-no-tls1_2          Critical if TLS 1.2 is offered
+      --only-element number        Check just certificate N (1-based)
+      --require-crl                Require a verified CRL per certificate
+      --require-ocsp               Require a verified good OCSP response
       --require-ocsp-stapling      Require OCSP stapling
+      --require-ocsp-stapling-legacy Skip staple signature verification
       --require-purpose usage      Require the specified key usage (can be
                                    specified more then once)
       --require-purpose-critical   The key usage must be critical
@@ -282,8 +294,9 @@ Options:
                                    description of what each level means
    -s,--selfsigned                 Allow self-signed certificates
       --serial serialnum           Pattern to match the serial number
-      --skip-element number        Skip checks on the Nth cert element (can
-                                   be specified multiple times)
+      --show-chain                 Show the entire delivered chain
+      --show-timings               Show phase timings in milliseconds
+      --skip-element number        Skip certificate N (1-based, repeatable)
       --sni name                   Set the TLS SNI (Server Name Indication)
                                    extension in the ClientHello message to
                                    'name'
@@ -311,6 +324,11 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 20
+      --warning-hours hours        Set the warning threshold in hours
+      --warning-remaining-seconds seconds
+                                   Set the warning threshold in seconds
+      --warning-chain value        Warning threshold for chain elements
+                                   after the leaf. Defaults to --warning.
       --xmpphost name              Specify the host for the 'to' attribute
                                    of the stream element
    -4                              Force IPv4
@@ -372,6 +390,99 @@ Deprecated options:
 Report bugs to https://github.com/matteocorti/check_ssl_cert/issues
 ```
 
+## Certificate selection and revocation
+
+Certificate positions start at 1 and follow the order sent by the server.
+Use `--element 3` to check certificates 1 through 3 or `--only-element 3` to
+check certificate 3 alone. `--skip-element` removes positions without
+extending the range. Empty selections return UNKNOWN. Choose only one of
+`--element`, `--only-element`, `--first-element-only` and `--last-element-only`.
+Leaf hostname and trust checks still apply.
+
+**Upgrade note.** `--ignore-exp` now skips expiration checks while keeping
+CRL and OCSP checks active. `--first-element-only` checks the leaf for
+revocation. For offline files, explicitly add `--ignore-crl --ignore-ocsp`
+if revocation lookups are unwanted.
+
+* `--require-crl` requires OpenSSL to verify a current CRL against the
+  configured trust store for every selected certificate.
+* `--require-ocsp` requires a verified good direct response for every
+  selected certificate. OpenSSL verifies the signature and validity window.
+  Without `nextUpdate`, the maximum age since `thisUpdate` is 24 hours.
+  Use `--ocsp-max-age hours` to impose an additional limit (fractional hours
+  allowed, minimum one second). For the previous policy, specify
+  `--require-ocsp --ocsp-max-age 24`. This does not affect stapling. Use
+  `--first-element-only` for a leaf-only policy. Missing distribution points,
+  unavailable status and failed verification are critical in strict mode.
+* `--require-ocsp-stapling` requires a live TLS endpoint and an OpenSSL
+  client supporting `-ocsp_check_leaf` (3.6 or later). Older clients return
+  UNKNOWN. The staple must identify the leaf, report good status and include
+  current This Update and Next Update dates. The optional OCSP warning
+  and critical thresholds are in hours.
+* `--require-ocsp-stapling-legacy` requests a staple with `s_client -status`
+  and checks the leaf serial number, status and dates without verifying the
+  OCSP signature. Use it only if this weaker check is acceptable. The two
+  stapling modes are mutually exclusive. There is no automatic fallback.
+
+Direct OCSP checks use `openssl ocsp` independently of stapling and do
+not require OpenSSL 3.6. Use `-v` to see responder and verification errors.
+
+## Short-lived certificates and reports
+
+```sh
+check_ssl_cert -H example.com --warning-hours 12 --critical-hours 2
+check_ssl_cert -H example.com --warning-remaining-seconds 900 --critical-hours 0.1
+check_ssl_cert -H example.com --minimum-validity 7 --show-chain --show-timings
+check_ssl_cert -H example.com --json --show-timings --lifetime-percentage
+```
+
+Hour and second options replace the corresponding standard thresholds.
+Specify both when using short windows because the default critical threshold
+remains 15 days. Fractions are truncated to whole seconds. Minimum and maximum
+validity compare the full leaf lifetime to the limits in days.
+
+`--json` requires Python 3 and preserves the monitoring exit code. The JSON
+object contains `status`, `exit_code`, `message`, and `chain`. When present,
+`performance` lists metric names and values with units. `timings_ms` records
+phase, address and duration when requested. Chain entries include the address,
+original position, subject, issuer and validity dates, even for positions
+excluded from expiration checks. The text form is available via `--show-chain`.
+Timing data includes completed stages and total runtime. Without Perl
+Time::HiRes the clock has one-second resolution. These reports cannot be
+combined with `--prometheus`.
+
+## Expiration thresholds
+
+To warn when a server certificate has 25% of its lifetime left and go
+critical at 10%, while checking the rest of the chain at 30 and 15 days, run
+
+```sh
+check_ssl_cert -H example.com --warning 25% --critical 10% \
+    --warning-chain 30 --critical-chain 15 --lifetime-percentage
+```
+
+The first certificate uses `--warning` and `--critical`. Every later certificate
+inherits each threshold independently unless you specify the corresponding
+chain option. Each threshold accepts whole or fractional days or a percentage
+of the individual certificate's lifetime. The plugin returns `UNKNOWN` if
+the effective warning threshold is lower than the critical threshold.
+
+Chain positions keep their original numbers with `--skip-element` and
+`--last-element-only`. A single certificate and a CRL use the standard
+thresholds. Chain overrides leave trust and revocation checks unchanged.
+
+For example, a cross-signed CA with 396 days left out of 2,779 has 14.25%
+remaining. The default inheritance would trigger the 25% warning. With the
+options above, the CA first triggers a warning at 30 days.
+
+### Remaining lifetime metrics
+
+Add `--lifetime-percentage` to report `lifetime_chain_elem3=14.25%` alongside
+the existing day metrics. With `--prometheus` the corresponding gauge is
+`cert_lifetime_percent_chain_elem{cn="example.com", element="3"} 14.25`.
+The value is bounded between 0 and 100 and rounded to two decimal places.
+Alert decisions use seconds. Omitting the flag keeps the existing metric set.
+
 ## Configuration
 
 Command line options can be specified in a configuration file (```${HOME}/.check_ssl_certrc```). For example
@@ -394,6 +505,14 @@ check\_ssl\_cert requires [```expect```](http://en.wikipedia.org/wiki/Expect) or
 check\_ssl\_cert supports the servername TLS extension in ```ClientHello```
 if the installed OpenSSL version provides it. This is needed if you
 are checking a server with virtual hosts.
+
+## Cipher checks
+
+Explicit `--check-ciphers` and `--check-ciphers-warnings` return UNKNOWN if
+nmap is missing or disabled, including with `--assume-online`. If only
+`--all` or `--all-local` enables these checks, the plugin skips them when
+nmap is unavailable. With a proxy, cipher checks still return CRITICAL
+unless you specify `--nmap-with-proxy`.
 
 ## SSL Labs
 

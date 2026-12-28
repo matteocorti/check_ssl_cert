@@ -8,9 +8,12 @@
 --allow-empty-san;Allow certificates without Subject
 --allow-empty-san;Alternative Names (SANs)
 --assume-online;Do not check if the port is open
+--critical-hours hours;Set the critical threshold in hours
+--critical-chain value;Critical threshold for chain elements
+--critical-chain value;after the leaf. Defaults to --critical.
 --check-chain;Warn on an unnecessary root certificate.
 --check-chain;Conflicting duplicates remain critical.
---check-ciphers grade;Check the offered ciphers
+--check-ciphers grade;Check the offered ciphers (requires nmap)
 --check-ciphers-warnings;Critical if nmap reports a warning for an
 --check-ciphers-warnings;offered cipher
 --check-http-headers;Check the HTTP headers for best practices
@@ -106,10 +109,13 @@
 --init-host-cache;Initialize the host cache
 --issuer-cert-cache dir;Directory where to store issuer
 --issuer-cert-cache dir;certificates cache
+--json;Print a JSON report using Python 3
 --jks-alias alias;(requires --file)
 --jks-alias alias;Alias name of the Java KeyStore entry
 --last-element-only;Check only the last certificate in the
 --last-element-only;delivered chain
+--lifetime-percentage;Report remaining lifetime percentages
+--lifetime-percentage;in performance data and Prometheus.
 --long-output list;'all' will include all the available
 --long-output list;Append the specified comma separated (no
 --long-output list;Valid attributes are:
@@ -119,6 +125,7 @@
 --long-output list;modulus, serial, hash, email, ocsp_uri
 --long-output list;output on additional lines
 --long-output list;spaces) list of attributes to the plugin
+--minimum-validity days;Minimum total leaf lifetime in days
 --maximum-validity [days];The maximum validity of the certificate
 --maximum-validity [days];This check is automatic for HTTPS
 --maximum-validity [days];must not exceed 'days' (default 397)
@@ -141,10 +148,11 @@
 --no-tls1_3;Disable TLS version 1.3
 --not-issued-by issuer;Check that the issuer of the certificate
 --not-issued-by issuer;does not match the given pattern
---not-valid-longer-than days;Critical if the certificate validity is
---not-valid-longer-than days;longer than the specified period
+--not-valid-longer-than days;Critical if any checked certificate has
+--not-valid-longer-than days;more than this many days remaining
 --ocsp-critical hours;Minimum number of hours an OCSP response
 --ocsp-critical hours;has to be valid to issue a critical status
+--ocsp-max-age hours;Limit status age with --require-ocsp
 --ocsp-warning hours;Minimum number of hours an OCSP response
 --ocsp-warning hours;has to be valid to issue a warning status
 --openssl path;Path of the openssl binary to be used
@@ -173,7 +181,11 @@
 --require-no-tls1;Critical if TLS 1 is offered
 --require-no-tls1_1;Critical if TLS 1.1 is offered
 --require-no-tls1_2;Critical if TLS 1.2 is offered
+--only-element number;Check just certificate N (1-based)
+--require-crl;Require a verified CRL per certificate
+--require-ocsp;Require a verified good OCSP response
 --require-ocsp-stapling;Require OCSP stapling
+--require-ocsp-stapling-legacy;Skip staple signature verification
 --require-purpose usage;Require the specified key usage (can be
 --require-purpose usage;specified more then once)
 --require-purpose-critical;The key usage must be critical
@@ -193,8 +205,9 @@
 --security-level number;RSA keys shorter than 2048 bits.
 --security-level number;description of what each level means
 --serial serialnum;Pattern to match the serial number
---skip-element number;Skip checks on the Nth cert element (can
---skip-element number;be specified multiple times)
+--show-chain;Show the entire delivered chain
+--show-timings;Show phase timings in milliseconds
+--skip-element number;Skip certificate N (1-based, repeatable)
 --sni name;'name'
 --sni name;Set the TLS SNI (Server Name Indication)
 --sni name;extension in the ClientHello message to
@@ -212,6 +225,10 @@
 --user-agent string;User agent that shall be used for HTTPS
 --user-agent string;connections
 --quic;Use QUIC
+--warning-hours hours;Set the warning threshold in hours
+--warning-remaining-seconds seconds;Set the warning threshold in seconds
+--warning-chain value;Warning threshold for chain elements
+--warning-chain value;after the leaf. Defaults to --warning.
 --xmpphost name;Specify the host for the 'to' attribute
 --xmpphost name;of the stream element
 -4;Force IPv4

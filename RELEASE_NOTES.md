@@ -1,1 +1,2 @@
- * `-4` and `-6` still select the IP version for the monitored endpoint. When downloading the CA issuer certificate for OCSP, curl can now use either IPv4 or IPv6. This also applies to `--all-addresses` with `-4` or `-6`. If all issuer downloads fail, the plugin now reports a download error instead of an issuer mismatch (#591).
+ * `--require-ocsp` now accepts verified good responses older than 24 hours while they remain valid through `nextUpdate` (#596). Without `nextUpdate`, the 24-hour limit still applies.
+ * To retain the previous age limit, use `--require-ocsp --ocsp-max-age 24`. The option only tightens the default policy. Stapling checks are unchanged.

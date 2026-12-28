@@ -133,6 +133,8 @@ EOT
 }
 
 oneTimeSetUp() {
+    # shellcheck source=test/assertions.sh
+    . ./assertions.sh
     # constants
 
     NAGIOS_OK=0
@@ -377,7 +379,7 @@ testLetsEncrypt() {
 
 testFileAndAltNames() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --match corti.li --match matteocorti.ch
+    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --match corti.li --match matteocorti.ch
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -422,8 +424,10 @@ testWildCardCaseInsensitive() {
 }
 
 testRootIssuer() {
+    # Only the intermediate in this fixture is issued by ISRG Root X1.
     # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H github.com --issuer 'Sectigo Limited' --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --issuer 'ISRG Root X1' \
+        --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -536,7 +540,9 @@ testPOP3S() {
 
 testSMTP() {
     SMTP_HOST=smtp.gmail.com
-    if nc -zw1 "${SMTP_HOST}" 25; then
+    if ! command -v nc >/dev/null 2>&1; then
+        echo "Skipping SMTP check because nc is unavailable"
+    elif nc -zw1 "${SMTP_HOST}" 25; then
         # shellcheck disable=SC2086
         ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 25 --timeout 60 --ignore-exp
         EXIT_CODE=$?
@@ -649,22 +655,30 @@ testFormatShort() {
     assertEquals "wrong output" "SSL_CERT OK corti.li from 'Let's Encrypt'" "${OUTPUT}"
 }
 
-testMoreErrors() {
-    # shellcheck disable=SC2086,SC2126
-    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com -v --email doesnotexist --critical 1000 --warning 1001 | grep -A 100 '^SSL_CERT CRITICAL' | wc -l | sed 's/ //g')
+checkMultipleErrors() {
+    # Use a single certificate so changes in a public chain cannot add errors.
+    createSelfSignedCertificate 30 >/dev/null
+    # shellcheck disable=SC2086
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --file "${CERTIFICATE}" --selfsigned --allow-empty-san \
+        --ignore-sig-alg -v --email doesnotexist --warning 1001 "$@")
     EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-    # we should get three lines: the plugin output and three errors
-    assertEquals "wrong number of errors" 4 "${OUTPUT}"
+    assertEquals "unexpected plugin status: ${OUTPUT}" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
+    # Exclude verbose diagnostics and the summary from the list of errors.
+    ERRORS=$(printf '%s\n' "${OUTPUT}" | sed '1,/^Error(s):$/d')
+    assertContains "missing email error" "${ERRORS}" 'invalid email'
+}
+
+testMoreErrors() {
+    checkMultipleErrors --critical 1000
+    assertContains "missing critical expiration" "${ERRORS}" 'SSL_CERT CRITICAL localhost: x509 certificate element 1'
+    assertEquals "wrong number of errors: ${ERRORS}" 2 "$(printf '%s\n' "${ERRORS}" | grep -c '^[[:space:]]*SSL_CERT ')"
 }
 
 testMoreErrors2() {
-    # shellcheck disable=SC2086,SC2126
-    OUTPUT=$(${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com -v --email doesnotexist --warning 1001 --match DOES_NOT_EXIST | grep -A 100 '^SSL_CERT CRITICAL' | wc -l | sed 's/ //g')
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-    # we should get three lines: the plugin output and three errors
-    assertEquals "wrong number of errors" 5 "${OUTPUT}"
+    checkMultipleErrors --match DOES_NOT_EXIST
+    assertContains "missing name error" "${ERRORS}" 'DOES_NOT_EXIST'
+    assertContains "missing expiration warning" "${ERRORS}" 'SSL_CERT WARN localhost: x509 certificate element 1'
+    assertEquals "wrong number of errors: ${ERRORS}" 3 "$(printf '%s\n' "${ERRORS}" | grep -c '^[[:space:]]*SSL_CERT ')"
 }
 
 # dane
@@ -723,14 +737,14 @@ testForceHTTP2() {
 
 testCertificateWithoutCN() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_subject_without_cn.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-incomplete-chain --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_subject_without_cn.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-incomplete-chain
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testCertificateWithEmptySubject() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_empty_subject.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-incomplete-chain --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_empty_subject.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-incomplete-chain
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }

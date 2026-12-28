@@ -1,5 +1,26 @@
 # News
 
+* 2026-12-28 Version 2.110.1
+  * Fixed false CRITICAL results for valid multi-day direct OCSP responses (#596). Added `--ocsp-max-age hours` for stricter freshness checks.
+* 2026-12-28 Version 2.110.0
+  * Fixed stapling checks for plural OCSP response headings (#596).
+  * Added `--require-ocsp-stapling-legacy` for clients without native staple verification. It checks status, serial and dates without verifying the OCSP signature. Verified mode never falls back automatically.
+  * Added verbose diagnostics for direct OCSP failures. Only verified stapling requires OpenSSL 3.6 or later.
+
+* 2026-12-28 Version 2.109.1
+  * Explicit `--check-ciphers` and `--check-ciphers-warnings` now return UNKNOWN when nmap is missing or disabled (#597). The `--all` and `--all-local` presets still work without nmap.
+* 2026-12-28 Version 2.109.0
+  * Fixed skipped revocation checks, chain selection, duplicate handling and maximum validity rounding.
+  * Added strict CRL and OCSP checks and verified OCSP stapling (requires OpenSSL 3.6 or later for stapling).
+  * Added hour and second thresholds, minimum lifetime, single-element selection, JSON, chain reports and timings.
+* 2026-12-28 Version 2.108.0
+  * Added `--warning-chain` and `--critical-chain` to set independent expiration thresholds for certificates after the leaf (#595).
+  * Added `--lifetime-percentage` for optional per-certificate performance data and Prometheus gauges.
+  * Select the earliest expiry using seconds, escape Prometheus labels and report failed OpenSSL expiration checks as `UNKNOWN`.
+* 2026-12-28 Version 2.107.3
+  * Fixed exact matching of skipped chain positions and certificate common names.
+  * Corrected CRL expiration near the update time and checked `--not-valid-longer-than` separately for each certificate.
+  * Fixed fractional and zero-padded day thresholds and duplicate handling for `--days` and `--warning`.
 * 2026-12-27 Version 2.107.2
   * Fixed OCSP checks with `-4` or `-6` when the CA issuer certificate is only available over the other IP version (#591).
 * 2026-12-27 Version 2.107.1

@@ -1,3 +1,94 @@
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (strict_ocsp, ocsp_status_fresh): Respect
+        nextUpdate and retain a 24-hour limit when absent (#596).
+        Add --ocsp-max-age for stricter direct OCSP checks.
+        * test/unit_tests.sh: Cover multi-day responses and age limits.
+        * README.md, check_ssl_cert.1, utils/help.txt,
+        check_ssl_cert.completion, check_ssl_cert_icinga2.conf: Document
+        and expose the option.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.110.1.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert, test/unit_tests.sh: Handle plural OCSP headings,
+        add explicit legacy stapling and explain direct OCSP failures (#596).
+        * README.md, check_ssl_cert.1, utils/help.txt, check_ssl_cert.completion:
+        Document verified and legacy modes and update completion.
+        * VERSION, CITATION.cff, check_ssl_cert.spec, NEWS.md,
+        RELEASE_NOTES.md: Prepare release 2.110.0.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * test/unit_tests.sh (testCheckCiphersWithoutNmap): Disable HTTP
+        header checks for the file fixture and mock SSL Labs. Verify that
+        --all and --all-local reach the cipher check and return OK.
+        * README.md, check_ssl_cert, check_ssl_cert.1, utils/help.txt:
+        Document the nmap requirement for explicit cipher checks.
+        * VERSION, CITATION.cff, check_ssl_cert.spec, NEWS.md,
+        RELEASE_NOTES.md: Prepare release 2.109.1.
+
+2026-12-28  Claude  <noreply@anthropic.com>
+
+        * check_ssl_cert (check_endpoint): Return UNKNOWN when
+        --check-ciphers or --check-ciphers-warnings is specified and nmap
+        is unavailable or disabled (#597).
+        * test/unit_tests.sh (testCheckCiphersWithoutNmap): Add regression
+        coverage.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (check_endpoint): Bound chain selection before
+        applying skips. Reject invalid and empty selections. Decouple
+        expiry and revocation. Compare full validity in seconds.\n        (run_check): Detect URI inputs before deciding whether curl is needed.
+        (check_cert_end_date): Narrow duplicate suppression to equivalent
+        file entries. Add short-duration thresholds and minimum lifetime.
+        (check_staple, strict_ocsp, check_crl): Verify stapled status
+        and add opt-in strict CRL and direct OCSP checks.
+        (main, run_check, cache_chain): Add JSON, chain and timing
+        reports and cache certificate data for the current check.
+        * test/unit_tests.sh, test/integration_tests.sh,
+        test/extended_checks.py: Add offline signed revocation fixtures
+        and regression coverage. Keep archived file tests offline.
+        * README.md, check_ssl_cert.1, utils/help.txt,
+        check_ssl_cert_icinga2.conf, check_ssl_cert.completion: Document
+        options and compatibility requirements.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.109.0.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (parse_command_line_options, check_cert_end_date):
+        Add --warning-chain and --critical-chain with per-option fallback
+        and per-certificate resolution of mixed thresholds (#595).
+        Compare remaining seconds when selecting the earliest expiry.
+        (prometheus_output, prometheus_label): Add --lifetime-percentage
+        for Nagios and Prometheus and escape label values.
+        (checkend): Distinguish OpenSSL failures from expiration.
+        * test/unit_tests.sh: Cover mixed thresholds, independent fallback,
+        chain selection, the cross-sign in #595, metrics and OpenSSL errors.
+        * README.md, check_ssl_cert.1, utils/help.txt, check_ssl_cert.completion,
+        check_ssl_cert_icinga2.conf: Document and expose the new options.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.108.0.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (list_contains, check_endpoint): Match chain
+        positions and common names as literal, complete lines.
+        (parse_command_line_options): Validate and normalize skip indices.
+        Share the duplicate flag for --days and --warning.
+        (days_to_seconds): Treat padded values as decimal and truncate
+        fractional seconds for OpenSSL.
+        (hours_until, check_cert_end_date): Use seconds for CRL expiration
+        and compare each certificate against --not-valid-longer-than.
+        * test/unit_tests.sh: Cover exact matching, repeated skips,
+        numeric conversions, duplicate arguments, CRLs and chain limits.
+        * README.md, check_ssl_cert.1: Clarify chain options.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.107.3.
+
 2026-12-27  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert (fetch_issuer_cert): Let curl select the address
