@@ -8,6 +8,7 @@
 --allow-empty-san;Allow certificates without Subject
 --allow-empty-san;Alternative Names (SANs)
 --assume-online;Do not check if the port is open
+--critical-hours hours;Set the critical threshold in hours
 --critical-chain value;Critical threshold for chain elements
 --critical-chain value;after the leaf. Defaults to --critical.
 --check-chain;Warn on an unnecessary root certificate.
@@ -108,6 +109,7 @@
 --init-host-cache;Initialize the host cache
 --issuer-cert-cache dir;Directory where to store issuer
 --issuer-cert-cache dir;certificates cache
+--json;Print a JSON report using Python 3
 --jks-alias alias;(requires --file)
 --jks-alias alias;Alias name of the Java KeyStore entry
 --last-element-only;Check only the last certificate in the
@@ -123,6 +125,7 @@
 --long-output list;modulus, serial, hash, email, ocsp_uri
 --long-output list;output on additional lines
 --long-output list;spaces) list of attributes to the plugin
+--minimum-validity days;Minimum total leaf lifetime in days
 --maximum-validity [days];The maximum validity of the certificate
 --maximum-validity [days];This check is automatic for HTTPS
 --maximum-validity [days];must not exceed 'days' (default 397)
@@ -177,6 +180,9 @@
 --require-no-tls1;Critical if TLS 1 is offered
 --require-no-tls1_1;Critical if TLS 1.1 is offered
 --require-no-tls1_2;Critical if TLS 1.2 is offered
+--only-element number;Check just certificate N (1-based)
+--require-crl;Require a verified CRL per certificate
+--require-ocsp;Require a verified good OCSP response
 --require-ocsp-stapling;Require OCSP stapling
 --require-purpose usage;Require the specified key usage (can be
 --require-purpose usage;specified more then once)
@@ -197,6 +203,8 @@
 --security-level number;RSA keys shorter than 2048 bits.
 --security-level number;description of what each level means
 --serial serialnum;Pattern to match the serial number
+--show-chain;Show the entire delivered chain
+--show-timings;Show phase timings in milliseconds
 --skip-element number;Skip certificate N (1-based, repeatable)
 --sni name;'name'
 --sni name;Set the TLS SNI (Server Name Indication)
@@ -215,6 +223,8 @@
 --user-agent string;User agent that shall be used for HTTPS
 --user-agent string;connections
 --quic;Use QUIC
+--warning-hours hours;Set the warning threshold in hours
+--warning-remaining-seconds seconds;Set the warning threshold in seconds
 --warning-chain value;Warning threshold for chain elements
 --warning-chain value;after the leaf. Defaults to --warning.
 --xmpphost name;Specify the host for the 'to' attribute

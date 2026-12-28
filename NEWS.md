@@ -1,5 +1,9 @@
 # News
 
+* 2026-12-28 Version 2.109.0
+  * Fixed skipped revocation checks, chain selection, duplicate handling and maximum validity rounding.
+  * Added strict CRL and OCSP checks and verified OCSP stapling (requires OpenSSL 3.6 or later for stapling).
+  * Added hour and second thresholds, minimum lifetime, single-element selection, JSON, chain reports and timings.
 * 2026-12-28 Version 2.108.0
   * Added `--warning-chain` and `--critical-chain` to set independent expiration thresholds for certificates after the leaf (#595).
   * Added `--lifetime-percentage` for optional per-certificate performance data and Prometheus gauges.

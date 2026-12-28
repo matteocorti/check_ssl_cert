@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.108.0
+VERSION=2.109.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -312,6 +312,7 @@ usage() {
     echo "                                   Can be fractional days, e.g., 0.5, or a"
     echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${CRITICAL_DAYS}"
+    echo "      --critical-hours hours       Set the critical threshold in hours"
     echo "      --critical-chain value       Critical threshold for chain elements"
     echo "                                   after the leaf. Defaults to --critical."
     echo "      --check-chain                Warn on an unnecessary root certificate."
@@ -452,6 +453,7 @@ usage() {
     echo "      --issuer-cert-cache dir      Directory where to store issuer"
     echo "                                   certificates cache"
     # Delimiter at 78 chars ############################################################
+    echo "      --json                       Print a JSON report using Python 3"
     echo "      --jks-alias alias            Alias name of the Java KeyStore entry"
     echo "                                   (requires --file)"
     # Delimiter at 78 chars ############################################################
@@ -477,6 +479,7 @@ usage() {
     echo "                                   (can be specified multiple times)"
     echo "                                   For an IP target, explicit matches replace"
     echo "                                   the automatic IP address check."
+    echo "      --minimum-validity days      Minimum total leaf lifetime in days"
     echo "      --maximum-validity [days]    The maximum validity of the certificate"
     echo "                                   must not exceed 'days' (default 397)"
     echo "                                   This check is automatic for HTTPS"
@@ -552,6 +555,9 @@ usage() {
     echo "      --require-no-tls1            Critical if TLS 1 is offered"
     echo "      --require-no-tls1_1          Critical if TLS 1.1 is offered"
     echo "      --require-no-tls1_2          Critical if TLS 1.2 is offered"
+    echo "      --only-element number        Check just certificate N (1-based)"
+    echo "      --require-crl                Require a verified CRL per certificate"
+    echo "      --require-ocsp               Require a verified good OCSP response"
     echo "      --require-ocsp-stapling      Require OCSP stapling"
     echo "      --require-purpose usage      Require the specified key usage (can be"
     echo "                                   specified more then once)"
@@ -574,6 +580,8 @@ usage() {
     echo "                                   description of what each level means"
     echo "   -s,--selfsigned                 Allow self-signed certificates"
     echo "      --serial serialnum           Pattern to match the serial number"
+    echo "      --show-chain                 Show the entire delivered chain"
+    echo "      --show-timings               Show phase timings in milliseconds"
     echo "      --skip-element number        Skip certificate N (1-based, repeatable)"
     echo "      --sni name                   Set the TLS SNI (Server Name Indication)"
     echo "                                   extension in the ClientHello message to"
@@ -607,6 +615,9 @@ usage() {
     echo "                                   percentage of lifetime remaining, e.g. 10%"
     echo "                                   Default: ${WARNING_DAYS}"
     # Delimiter at 78 chars ############################################################
+    echo "      --warning-hours hours        Set the warning threshold in hours"
+    echo "      --warning-remaining-seconds seconds"
+    echo "                                   Set the warning threshold in seconds"
     echo "      --warning-chain value        Warning threshold for chain elements"
     echo "                                   after the leaf. Defaults to --warning."
     echo "      --xmpphost name              Specify the host for the 'to' attribute"
@@ -1045,7 +1056,31 @@ days_to_seconds() {
     esac
 }
 
-# Match a complete entry, treating dots and other CN characters literally.
+# Accept a bounded decimal index and strip padding before shell arithmetic.
+chain_index() {
+    case "$1" in
+    '' | *[!0-9]*) return 1 ;;
+    *) ;;
+    esac
+    index_value=${1#"${1%%[!0]*}"}
+    [ -n "${index_value}" ] && [ "${#index_value}" -le 9 ] || return 1
+    printf '%s\n' "${index_value}"
+}
+
+duration_seconds() {
+    LC_ALL=C awk -v value="$1" -v factor="$2" '
+        BEGIN {
+            if (value !~ /^[0-9]+([.][0-9]+)?$/ || value * factor > 9007199254740991) exit 1
+            printf "%.0f\n", int(value * factor)
+        }'
+}
+
+chain_pem() {
+    awk -v n="$1" '/^-----BEGIN CERTIFICATE-----/ {count++; active=1}
+        active && count==n {print}
+        /^-----END CERTIFICATE-----/ {if (count==n) exit; active=0}' "${CERT}"
+}
+
 list_contains() {
     printf '%s\n' "$1" | "${GREP_BIN}" -F -x -q -e "$2"
 }
@@ -1693,10 +1728,67 @@ parse_subject() {
 # Extract specific attributes from a certificate
 # $1 attribute name
 # $2 cert file or cert content
+cache_chain() {
+    cache_count=$("${GREP_BIN}" -c -F -- '-----BEGIN CERTIFICATE-----' "${CERT}")
+    cache_i=1
+    while [ "${cache_i}" -le "${cache_count}" ]; do
+        cache_record=$(chain_pem "${cache_i}" | "${OPENSSL}" x509 -noout -subject -issuer -dates -serial -nameopt oneline,esc_ctrl) ||
+            unknown "Cannot parse chain element ${cache_i}"
+        cache_row=$(printf '%s\n' "${cache_record}" | awk '
+            /^subject=/ {sub(/^subject= */,""); subject=$0}
+            /^issuer=/ {sub(/^issuer= */,""); issuer=$0}
+            /^notBefore=/ {sub(/^notBefore=/,""); start=$0}
+            /^notAfter=/ {sub(/^notAfter=/,""); finish=$0}
+            /^serial=/ {sub(/^serial=/,""); serial=$0}
+            END {printf "%s\t%s\t%s\t%s\t%s",subject,issuer,start,finish,serial}')
+        printf '%s\n' "${cache_row}" >>"${CHAIN_CACHE}"
+        if [ -n "${REPORT_FILE}" ] && [ -n "${SHOW_CHAIN}${JSON_OUTPUT}" ]; then
+            printf 'cert\t%s\t%s\t%s\n' "${endpoint:-${HOST_ADDR}}" "${cache_i}" "${cache_row%	*}" >>"${REPORT_FILE}"
+        fi
+        cache_i=$((cache_i + 1))
+    done
+}
+
+leaf_text() {
+    if [ -n "${LEAF_TEXT}" ] && [ "$1" = "${CERT}" ]; then
+        cat "${LEAF_TEXT}"
+    else
+        # shellcheck disable=SC2086
+        printf '%s\n' "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -text
+    fi
+}
+
 extract_cert_attribute() {
 
     debuglog "extracting cert attribute ${1}"
 
+    if [ -n "${CHAIN_CACHE}" ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
+        cache_n=''
+        if [ "$2" = "${CERT}" ]; then
+            cache_n=1
+        elif [ -n "${chain_element}" ] && [ "$2" = "${chain_element}" ]; then
+            cache_n=${elem_number}
+        fi
+        if [ -n "${cache_n}" ]; then
+            case "$1" in
+            cn)
+                cached_subject=$(awk -F '\t' -v n="${cache_n}" 'NR==n {print $1; exit}' "${CHAIN_CACHE}")
+                case "${cached_subject}" in
+                *"CN = "*) printf '%s\n' "${cached_subject}" | sed 's/^.*CN = //;s/,.*//;s|/[[:alpha:]][[:alpha:]]*=.*$||' ;;
+                *)
+                    echo 'CN unavailable'; return 1
+                    ;;
+                esac
+                return
+                ;;
+            startdate | enddate | serial)
+                awk -F '\t' -v n="${cache_n}" -v attr="$1" 'NR==n {print (attr=="startdate"?$3:(attr=="enddate"?$4:$5));exit}' "${CHAIN_CACHE}"
+                return
+                ;;
+            *) ;;
+            esac
+        fi
+    fi
     if [ -f "${2}" ]; then
         cert_content="$(cat "${2}")"
     else
@@ -1743,7 +1835,7 @@ extract_cert_attribute() {
             sed 's/^ *//'
         ;;
     issuer_uri)
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -text | "${GREP_BIN}" -F "CA Issuers" | "${GREP_BIN}" -F -i "http" | sed -e "s/^.*CA Issuers - URI://" | tr -d '"!|;${}<>`&'
+        leaf_text "$2" | "${GREP_BIN}" -F "CA Issuers" | "${GREP_BIN}" -F -i "http" | sed -e "s/^.*CA Issuers - URI://" | tr -d '"!|;${}<>`&'
         ;;
     issuer_uri_single)
         extract_cert_attribute 'issuer_uri' "${cert_content}" | head -n 1
@@ -1793,9 +1885,9 @@ extract_cert_attribute() {
         #
         #  see https://security.stackexchange.com/questions/141661/whats-the-difference-between-public-key-algorithm-and-signature-algorithm-i
 
-        ALGORITHM=$(echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -text | "${GREP_BIN}" -m 1 -F 'Public Key Algorithm' | sed -e 's/.*: //')
+        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Public Key Algorithm' | sed -e 's/.*: //')
 
-        PUBLIC_KEY=$(echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -text | "${GREP_BIN}" -m 1 -F 'Signature' | sed 's/.*: //')
+        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Signature' | sed 's/.*: //')
 
         echo "${ALGORITHM} ${PUBLIC_KEY}"
         ;;
@@ -1807,9 +1899,9 @@ extract_cert_attribute() {
         #
         #  see https://security.stackexchange.com/questions/141661/whats-the-difference-between-public-key-algorithm-and-signature-algorithm-i
 
-        ALGORITHM=$(echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -text | "${GREP_BIN}" -m 1 -F 'Signature Algorithm' | sed -e 's/.*: //')
+        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Signature Algorithm' | sed -e 's/.*: //')
 
-        PUBLIC_KEY=$(echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -in /dev/stdin -noout ${OPENSSL_PARAMS} -text | "${GREP_BIN}" -m 1 -F 'Public-Key' | sed 's/.*: //')
+        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -m 1 -F 'Public-Key' | sed 's/.*: //')
 
         echo "${ALGORITHM} ${PUBLIC_KEY}"
         ;;
@@ -1835,7 +1927,7 @@ extract_cert_attribute() {
         echo "${cert_content}" | "${OPENSSL}" x509 -in /dev/stdin -noout -text | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
         ;;
     subjectAlternativeName)
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" ${OPENSSL_PARAMS} -in /dev/stdin -text |
+        leaf_text "$2" |
             "${GREP_BIN}" -F -A 1 "509v3 Subject Alternative Name:" |
             tail -n 1 |
             sed -e "s/DNS://g" |
@@ -2223,6 +2315,108 @@ cache_crl() {
 # Params
 #   $1 cert
 #   $2 element number
+# Required checks must produce a verified result for every selected certificate.
+strict_ocsp() {
+    if [ -z "${OCSP_URIS}" ]; then
+        prepend_critical_message "No OCSP responder for certificate element ${el_number}"
+        return
+    fi
+    create_temporary_file
+    strict_issuer=${TEMPFILE}
+    issuer_index=1
+    ISSUER_TIME_OPTION=''
+    while [ "${issuer_index}" -le "${NUM_CERTIFICATES}" ]; do
+        chain_pem "${issuer_index}" >"${strict_issuer}"
+        if issuer_matches "${strict_issuer}"; then
+            break
+        fi
+        issuer_index=$((issuer_index + 1))
+    done
+    if [ "${issuer_index}" -gt "${NUM_CERTIFICATES}" ]; then
+        fetch_issuer_cert
+        if [ ! -r "${ISSUER_CERT}" ]; then
+            prepend_critical_message "Missing verified OCSP issuer for element ${el_number}"
+            return
+        fi
+        strict_issuer=${ISSUER_CERT}
+    fi
+    for responder in ${OCSP_URIS}; do
+        case "${responder}" in
+        http://* | https://*) ;;
+        *) continue ;;
+        esac
+        remaining=$((TIMEOUT - ($(date +%s) - START_TIME)))
+        [ "${remaining}" -gt 0 ] || break
+        # Require successful signature and path verification, plus a fresh result.
+        # shellcheck disable=SC2086
+        if answer=$("${OPENSSL}" ocsp -timeout "${remaining}" -no_nonce -validity_period 0 -status_age 86400 \
+            -issuer "${strict_issuer}" -cert "${CERT_ELEMENT}" -verify_other "${CERT}" \
+            ${ROOT_CA} -url "${responder}" 2>&1); then
+            if ! printf '%s\n' "${answer}" | grep -Fq 'Response verify OK' ||
+                printf '%s\n' "${answer}" | grep -Eiq 'invalid|error|warning|expired'; then
+                continue
+            fi
+            if list_contains "${answer}" "${CERT_ELEMENT}: revoked"; then
+                prepend_critical_message "certificate element ${el_number} is revoked (OCSP)"
+                return
+            fi
+            if list_contains "${answer}" "${CERT_ELEMENT}: good"; then
+                return
+            fi
+        fi
+    done
+    prepend_critical_message "No verified good OCSP response for element ${el_number}"
+}
+
+# Native s_client verification binds the staple to the leaf. Check the
+# displayed response separately for freshness and user-defined thresholds.
+check_staple() {
+    awk '/^OCSP response:/ {active=1}
+        active && (/^---/ || /^Certificate chain/ || /^ *Signature Algorithm:/) {exit}
+        active {print}' "${CERT}" >"${OCSP_RESPONSE_TMP}"
+    if ! grep -Eq 'OCSP Response Status: successful' "${OCSP_RESPONSE_TMP}"; then
+        prepend_critical_message "OCSP stapling missing or unsuccessful"
+        return
+    fi
+    if ! awk -v id="${SERIAL}" '
+        function normalize(v) {gsub(/[:[:space:]]/,"",v); sub(/^0+/,"",v); return toupper(v)}
+        /Serial Number:/ {sub(/^.*Serial Number:/,""); match_id=("x" normalize($0)=="x" normalize(id))}
+        match_id && /Cert Status:/ {if ($NF=="good") good++; else bad=1}
+        END {exit !(good==1 && !bad)}' "${OCSP_RESPONSE_TMP}"; then
+        prepend_critical_message "OCSP staple is revoked, unknown or does not match the leaf"
+        return
+    fi
+    for field in This Next; do
+        stamp=$(awk -v id="${SERIAL}" -v key="${field}" '
+            function normalize(v) {gsub(/[:[:space:]]/,"",v); sub(/^0+/,"",v); return toupper(v)}
+            /Serial Number:/ {sub(/^.*Serial Number:/,""); found=("x" normalize($0)=="x" normalize(id))}
+            found && $1==key && $2=="Update:" {sub(/^.*Update: */,"");print}' "${OCSP_RESPONSE_TMP}")
+        if [ -z "${stamp}" ] || [ "$(printf '%s\n' "${stamp}" | wc -l)" -ne 1 ] ||
+            ! printf '%s\n' "${stamp}" | grep -Eq '^[A-Z][a-z]{2} +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4} GMT$'; then
+            prepend_critical_message "Missing or invalid OCSP ${field} Update"
+            return
+        fi
+        hours_until "${stamp}"
+        if [ -z "${DATE_SECONDS}" ]; then
+            prepend_critical_message "Invalid OCSP ${field} Update"
+            return
+        fi
+        if [ "${field}" = This ] && [ "${DATE_SECONDS}" -gt "${now}" ]; then
+            prepend_critical_message "OCSP staple is not yet valid"
+            return
+        fi
+    done
+    staple_seconds=$((DATE_SECONDS - now))
+    OCSP_EXPIRES_IN_HOURS=${HOURS_UNTIL}
+    if [ "${staple_seconds}" -le 0 ]; then
+        prepend_critical_message "OCSP staple expired on ${stamp}"
+    elif [ -n "${OCSP_CRITICAL}" ] && [ "${staple_seconds}" -le "${OCSP_CRITICAL_SECONDS}" ]; then
+        prepend_critical_message "OCSP stapling will expire on ${stamp}"
+    elif [ -n "${OCSP_WARNING}" ] && [ "${staple_seconds}" -le "${OCSP_WARNING_SECONDS}" ]; then
+        append_warning_message "OCSP stapling will expire on ${stamp}"
+    fi
+}
+
 check_crl() {
 
     el_number=1
@@ -2231,7 +2425,7 @@ check_crl() {
     fi
 
     debuglog "Checking CRL for element ${el_number}"
-    subject=$(extract_cert_attribute 'subject' "${CERT_ELEMENT}")
+    subject=$(extract_cert_attribute 'subject' "$1")
     debuglog "Checking CRL for element ${el_number} (${subject})"
 
     create_temporary_file
@@ -2269,6 +2463,10 @@ check_crl() {
             crl_status=$?
             unset TIMEOUT_REASON
             if [ "${crl_status}" -ne 0 ]; then
+                if [ -n "${REQUIRE_CRL}" ]; then
+                    prepend_critical_message "CRL download failed for element ${el_number}"
+                    return
+                fi
                 if [ -n "${CRL_CACHE}" ]; then
                     unknown "Cannot refresh CRL from ${CRL_URI}"
                 fi
@@ -2279,17 +2477,30 @@ check_crl() {
             if ! "${GREP_BIN}" -q -- '-----BEGIN X509 CRL-----' "${CRL_TMP}"; then
                 CRL_PEM=${CRL_TMP_PEM}
                 if ! "${OPENSSL}" crl -inform DER -in "${CRL_TMP}" -out "${CRL_PEM}" 2>/dev/null; then
+                    if [ -n "${REQUIRE_CRL}" ]; then
+                        prepend_critical_message "Invalid CRL for element ${el_number}"
+                        return
+                    fi
                     if [ -n "${CRL_CACHE}" ]; then
                         unknown "Invalid CRL from ${CRL_URI}"
                     fi
                     return
                 fi
             fi
-            if [ -n "${CRL_CACHE}" ]; then
+            if [ -n "${CRL_CACHE}" ] && [ -z "${REQUIRE_CRL}" ]; then
                 cache_crl "${CRL_PEM}"
             fi
         fi
 
+        if [ -n "${REQUIRE_CRL}" ]; then
+            # shellcheck disable=SC2086
+            if ! "${OPENSSL}" verify ${ROOT_CA} -crl_check -CRLfile "${CRL_PEM}" -untrusted "${CERT}" "${CERT_ELEMENT}" >/dev/null 2>&1; then
+                prepend_critical_message "CRL verification failed or certificate element ${el_number} is revoked"
+            elif [ -n "${CRL_CACHE}" ] && [ "${CRL_PEM}" != "${CRL_CACHE_FILE}" ]; then
+                cache_crl "${CRL_PEM}"
+            fi
+            return
+        fi
         SERIAL="$(extract_cert_attribute 'serial' "${CERT_ELEMENT}")"
         debuglog "Checking if the element serial number (${SERIAL}) is contained in the CRL"
 
@@ -2301,6 +2512,9 @@ check_crl() {
 
     else
 
+        if [ -n "${REQUIRE_CRL}" ]; then
+            prepend_critical_message "Missing CRL distribution point for element ${el_number}"
+        fi
         debuglog "Certificate revocation list not available"
 
     fi
@@ -2344,6 +2558,10 @@ check_ocsp() {
         fi
 
         OCSP_URIS="$(extract_cert_attribute 'oscp_uri' "${CERT_ELEMENT}")"
+        if [ -n "${REQUIRE_OCSP}" ]; then
+            strict_ocsp
+            return
+        fi
         if [ -z "${OCSP_URIS}" ]; then
             debuglog "No OCSP responder for certificate element ${el_number}"
             return
@@ -2585,6 +2803,20 @@ check_cert_end_date() {
 
     replace_current_message=''
 
+    # Only consider suppressing a diagnostic for duplicate file entries.
+    # A shared CN alone cannot identify equivalent certificates. If the
+    # provider cannot expose SANs, keep the entries distinct.
+    element_identity="position-${el_number}"
+    if [ -n "${FILE}" ] && [ -n "${CHAIN_CACHE}" ] && [ "${OPENSSL_COMMAND}" = x509 ] &&
+        awk -F '\t' -v n="${el_number}" '{key[NR]=$1 FS $2; count[key[NR]]++} END {exit !(count[key[n]]>1)}' "${CHAIN_CACHE}"; then
+        if identity_fields=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -noout -nameopt RFC2253 \
+            -subject -issuer -pubkey -ext subjectAltName 2>/dev/null) &&
+            printf '%s\n' "${identity_fields}" | grep -q 'Subject Alternative Name'; then
+            if identity_hash=$(printf '%s\n' "${identity_fields}" | "${OPENSSL}" dgst -sha256); then
+                element_identity="identity-${identity_hash##* }"
+            fi
+        fi
+    fi
     element_cn=$(extract_cert_attribute 'cn' "${1}")
     debuglog "Checking expiration date of element ${el_number} (${element_cn})"
 
@@ -2702,7 +2934,7 @@ check_cert_end_date() {
                 DAYS_AGO="$((-ELEM_DAYS_VALID)) days ago"
             fi
             debuglog "CRITICAL: certificate element ${el_number} (${element_cn}) is expired (was valid until ${ELEM_END_DATE}, ${DAYS_AGO})"
-            CN_EXPIRED_TMP="${element_cn}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) is expired (was valid until ${ELEM_END_DATE}, ${DAYS_AGO})"
+            CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) is expired (was valid until ${ELEM_END_DATE}, ${DAYS_AGO})"
             if [ -z "${CN_EXPIRED_CRITICAL}" ]; then
                 CN_EXPIRED_CRITICAL="${CN_EXPIRED_TMP}"
             else
@@ -2722,7 +2954,7 @@ ${CN_EXPIRED_TMP}"
 
             if ! checkend "${1}" "${ELEM_CRITICAL_SECONDS}"; then
                 debuglog "CRITICAL: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
-                CN_EXPIRED_TMP="${element_cn}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
+                CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
                 if [ -z "${CN_EXPIRED_CRITICAL}" ]; then
                     CN_EXPIRED_CRITICAL="${CN_EXPIRED_TMP}"
                 else
@@ -2744,7 +2976,7 @@ ${CN_EXPIRED_TMP}"
 
             if ! checkend "${1}" "${ELEM_WARNING_SECONDS}"; then
                 debuglog "WARNING: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
-                CN_EXPIRED_TMP="${element_cn}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
+                CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
                 if [ -z "${CN_EXPIRED_WARNING}" ]; then
                     CN_EXPIRED_WARNING="${CN_EXPIRED_TMP}"
                 else
@@ -2813,15 +3045,15 @@ ${CN_EXPIRED_TMP}"
         CN='unavailable'
     fi
 
-    # the element is valid: add to the list of valid CNs
+    # Remember valid identities for comparison with other file entries.
     # elements without a CN are not added since they cannot be told apart
     if [ "${element_cn}" = 'CN unavailable' ]; then
         debuglog "Element ${el_number} has no CN"
-    elif [ -z "${CN_OK}" ]; then
-        CN_OK="${element_cn}"
+    elif [ -z "${VALID_IDENTITIES}" ]; then
+        VALID_IDENTITIES="${element_identity}"
     else
-        CN_OK="${CN_OK}
-${element_cn}"
+        VALID_IDENTITIES="${VALID_IDENTITIES}
+${element_identity}"
     fi
 
     verboselog "Certificate element ${el_number} (${element_cn}) is valid for ${ELEM_DAYS_VALID} days"
@@ -2954,7 +3186,13 @@ fetch_certificate() {
     fi
 
     if [ -n "${REQUIRE_OCSP_STAPLING}" ]; then
-        STATUS='-status'
+        if [ -n "${FILE}" ] || [ "${PROTOCOL}" = tds ]; then
+            unknown "OCSP stapling requires a live TLS endpoint"
+        fi
+        if ! check_s_client_option '-ocsp_check_leaf'; then
+            unknown "Verified OCSP stapling requires s_client -ocsp_check_leaf (OpenSSL 3.6 or later)"
+        fi
+        STATUS='-status -ocsp_check_leaf -verify_return_error'
     fi
 
     debuglog "fetch_certificate: PROTOCOL = ${PROTOCOL}"
@@ -3218,6 +3456,10 @@ fetch_certificate() {
 
     fi
 
+    if [ -n "${REQUIRE_OCSP_STAPLING}" ] && [ "${RET}" -ne 0 ]; then
+        prepend_critical_message "TLS or stapled OCSP verification failed"
+        critical "${CRITICAL_MSG}"
+    fi
     debuglog "Return value of the command = ${RET}"
 
     if [ -n "${DEBUG_CERT}" ]; then
@@ -3467,6 +3709,9 @@ fetch_certificate() {
 #   $1 performance data in Nagios plugin format,
 #      see https://nagios-plugins.org/doc/guidelines.html#AEN200
 add_performance_data() {
+    if [ -n "${JSON_OUTPUT}" ] && [ -n "${REPORT_FILE}" ] && [ -z "${NO_PERF}" ]; then
+        printf 'metric\t%s\t%s\n' "${endpoint:-${HOST_ADDR}}" "$1" >>"${REPORT_FILE}"
+    fi
     if [ -n "${ALL_ADDRESSES}" ]; then
         set -- "${endpoint}_$1"
     fi
@@ -3978,6 +4223,62 @@ parse_command_line_options() {
         ########################################
         # Options with one argument
 
+        --json)
+            JSON_OUTPUT=1
+            shift
+            ;;
+        --show-chain)
+            SHOW_CHAIN=1
+            shift
+            ;;
+        --show-timings)
+            SHOW_TIMINGS=1
+            shift
+            ;;
+        --require-crl)
+            REQUIRE_CRL=1
+            shift
+            ;;
+        --require-ocsp)
+            REQUIRE_OCSP=1
+            shift
+            ;;
+        --warning-hours)
+            check_option "${WARNING_SPECIFIED}" '--warning-hours'
+            check_option_argument '--warning-hours' "$2"
+            WARNING_SPECIFIED=1
+            WARNING_SECONDS=$(duration_seconds "$2" 3600) || unknown "--warning-hours expects a nonnegative duration"
+            WARNING_DAYS=$(LC_ALL=C awk -v seconds="${WARNING_SECONDS}" 'BEGIN {printf "%.10f", seconds/86400}')
+            shift 2
+            ;;
+        --critical-hours)
+            check_option "${CRITICAL_SPECIFIED}" '--critical-hours'
+            check_option_argument '--critical-hours' "$2"
+            CRITICAL_SPECIFIED=1
+            CRITICAL_SECONDS=$(duration_seconds "$2" 3600) || unknown "--critical-hours expects a nonnegative duration"
+            CRITICAL_DAYS=$(LC_ALL=C awk -v seconds="${CRITICAL_SECONDS}" 'BEGIN {printf "%.10f", seconds/86400}')
+            shift 2
+            ;;
+        --warning-remaining-seconds)
+            check_option "${WARNING_SPECIFIED}" '--warning-remaining-seconds'
+            check_option_argument '--warning-remaining-seconds' "$2"
+            WARNING_SPECIFIED=1
+            WARNING_SECONDS=$(duration_seconds "$2" 1) || unknown "--warning-remaining-seconds expects a nonnegative duration"
+            WARNING_DAYS=$(LC_ALL=C awk -v seconds="${WARNING_SECONDS}" 'BEGIN {printf "%.10f", seconds/86400}')
+            shift 2
+            ;;
+        --minimum-validity)
+            check_option "${MINIMUM_SECONDS}" '--minimum-validity'
+            check_option_argument '--minimum-validity' "$2"
+            MINIMUM_SECONDS=$(duration_seconds "$2" 86400) || unknown "--minimum-validity expects nonnegative days"
+            shift 2
+            ;;
+        --only-element)
+            check_option "${ONLY_ELEMENT}" '--only-element'
+            check_option_argument '--only-element' "$2"
+            ONLY_ELEMENT=$(chain_index "$2") || unknown "--only-element expects a positive integer"
+            shift 2
+            ;;
         --critical-chain)
             check_option "${CRITICAL_CHAIN_DAYS}" '--critical-chain'
             check_option_argument '--critical-chain' "$2"
@@ -4208,16 +4509,12 @@ parse_command_line_options() {
             check_option_argument '--element' "$2"
             check_option "${ELEMENT_SPECIFIED}" '--element'
             ELEMENT_SPECIFIED=1
-            ELEMENT="$2"
+            ELEMENT=$(chain_index "$2") || unknown "--element expects a positive integer"
             shift 2
             ;;
         --skip-element)
             check_option_argument '--skip-element' "$2"
-            check_integer "$2" "--skip-element: expected a positive integer"
-            skip_number=${2#"${2%%[!0]*}"}
-            if [ -z "${skip_number}" ]; then
-                unknown "--skip-element: expected a positive integer"
-            fi
+            skip_number=$(chain_index "$2") || unknown "--skip-element: expected a positive integer"
             SKIP_ELEMENT="${SKIP_ELEMENT}${SKIP_ELEMENT:+
 }${skip_number}"
             shift 2
@@ -4314,12 +4611,14 @@ $2"
         --ocsp-critical)
             check_option_argument '--ocsp-critical' "$2"
             check_option "${OCSP_CRITICAL}" '--ocsp-critical'
+            OCSP_CRITICAL_SECONDS=$(duration_seconds "$2" 3600) || unknown "Invalid OCSP critical hours"
             OCSP_CRITICAL="$2"
             shift 2
             ;;
         --ocsp-warning)
             check_option_argument '--ocsp-warning' "$2"
             check_option "${OCSP_WARNING}" '--ocsp-warning'
+            OCSP_WARNING_SECONDS=$(duration_seconds "$2" 3600) || unknown "Invalid OCSP warning hours"
             OCSP_WARNING="$2"
             shift 2
             ;;
@@ -4727,6 +5026,7 @@ check_all_addresses() {
     passed=0
     overall=OK
     results=
+    if [ -n "${SHOW_TIMINGS}" ]; then lookup_start=$(clock_ms); fi
     for rr_type in "$@"; do
         remaining=$((TIMEOUT - ($(date +%s) - START_TIME)))
         if [ "${remaining}" -le 0 ]; then
@@ -4747,6 +5047,7 @@ check_all_addresses() {
         all_addresses="${all_addresses} ${addresses}"
     done
 
+    record_timing resolve-all "${lookup_start}"
     for endpoint in ${all_addresses}; do
         address_count=$((address_count + 1))
         if [ "$(($(date +%s) - START_TIME))" -ge "${TIMEOUT}" ]; then
@@ -4903,8 +5204,115 @@ main() {
         done <"${CONFIGURATION_FILE}"
     fi
 
-    parse_command_line_options "$@"
+    OPTIONS_PARSED=''
+    JSON_OUTPUT=''
+    SHOW_CHAIN=''
+    SHOW_TIMINGS=''
+    CHAIN_CACHE=''
+    LEAF_TEXT=''
+    FINE_CLOCK=''
+    REPORT_FILE=''
+    REQUIRE_OCSP=''
+    REQUIRE_CRL=''
+    ONLY_ELEMENT=''
+    MINIMUM_SECONDS=''
+    # Capture all exit paths, including errors during option validation.
+    for flag in "$@"; do
+        case "${flag}" in
+        --json) JSON_OUTPUT=1 ;;
+        --show-chain) SHOW_CHAIN=1 ;;
+        --show-timings) SHOW_TIMINGS=1 ;;
+        *) ;;
+        esac
+    done
+    if [ -z "${JSON_OUTPUT}${SHOW_CHAIN}${SHOW_TIMINGS}" ]; then
+        parse_command_line_options "$@"
+        OPTIONS_PARSED=1
+        if [ -z "${JSON_OUTPUT}${SHOW_CHAIN}${SHOW_TIMINGS}" ]; then
+            run_check "$@"
+        fi
+    fi
+    if [ -n "${JSON_OUTPUT}" ] && ! command -v python3 >/dev/null; then
+        printf '%s\n' '{"status":"UNKNOWN","exit_code":3,"message":"--json requires Python 3"}'
+        exit 3
+    fi
+    REPORT_FILE=$(mktemp "${TMPDIR}/check_ssl_cert.report.XXXXXX") || exit 3
+    trap 'rm -f "${REPORT_FILE}"' EXIT
+    if [ -n "${SHOW_TIMINGS}" ]; then
+        if perl -MTime::HiRes -e 1 >/dev/null 2>&1; then
+            FINE_CLOCK=1
+        fi
+        report_start=$(clock_ms)
+    fi
+    report_output=$(run_check "$@")
+    report_status=$?
+    record_timing total "${report_start}"
+    if [ -n "${JSON_OUTPUT}" ]; then
+        printf '%s\n' "${report_output}" | python3 -c '
+import json, sys
+code = int(sys.argv[1])
+data = {"status": {0:"OK",1:"WARNING",2:"CRITICAL"}.get(code,"UNKNOWN"),
+        "exit_code":code, "message":sys.stdin.read().rstrip("\n"), "chain":[]}
+with open(sys.argv[2], encoding="utf-8", errors="replace") as rows:
+    for line in rows:
+        row = line.rstrip("\n").split("\t")
+        if row[0] == "cert" and len(row) == 7:
+            data["chain"].append(dict(address=row[1], element=int(row[2]),
+                subject=row[3], issuer=row[4], not_before=row[5], not_after=row[6]))
+        elif row[0] == "metric" and len(row) == 3:
+            name, _, values = row[2].partition("=")
+            data.setdefault("performance",[]).append(dict(address=row[1],name=name,value=values.split(";")[0]))
+        elif row[0] == "time" and len(row) == 4:
+            data.setdefault("timings_ms",[]).append(dict(address=row[1],stage=row[2],ms=int(row[3])))
+print(json.dumps(data, ensure_ascii=True))' "${report_status}" "${REPORT_FILE}" || exit 3
+    else
+        if [ -n "${report_output}" ]; then
+            printf '%s\n' "${report_output}"
+        fi
+        awk -F '\t' '$1=="cert" {printf "%s #%s %s | issuer %s | %s to %s\n",$2,$3,$4,$5,$6,$7}
+            $1=="time" {printf "%s %s %s ms\n",$2,$3,$4}' "${REPORT_FILE}"
+    fi
+    exit "${report_status}"
+}
 
+clock_ms() {
+    if [ -n "${FINE_CLOCK}" ]; then
+        perl -MTime::HiRes=time -e 'printf "%.0f",time()*1000'
+    else
+        date +%s000
+    fi
+}
+
+record_timing() {
+    if [ -n "${SHOW_TIMINGS}" ] && [ -n "${REPORT_FILE}" ] && [ -n "$2" ]; then
+        printf 'time\t%s\t%s\t%s\n' "${endpoint:--}" "$1" "$(($(clock_ms) - $2))" >>"${REPORT_FILE}"
+    fi
+}
+
+run_check() {
+    if [ -z "${OPTIONS_PARSED}" ]; then
+        parse_command_line_options "$@"
+    fi
+
+    if [ -n "${PROMETHEUS}" ] && [ -n "${REPORT_FILE}" ]; then
+        unknown "Prometheus output cannot be combined with JSON, chain or timing reports"
+    fi
+    if [ -n "${ONLY_ELEMENT}" ] && [ -n "${ELEMENT_SPECIFIED}${FIRST_ELEMENT_ONLY}${LAST_ELEMENT_ONLY}" ]; then
+        unknown "--only-element conflicts with other range selectors"
+    fi
+    if [ -n "${FIRST_ELEMENT_ONLY}" ] && [ -n "${ELEMENT_SPECIFIED}" ]; then
+        unknown "--first-element-only conflicts with --element"
+    fi
+    if [ -n "${OCSP_WARNING_SECONDS}" ] && [ -n "${OCSP_CRITICAL_SECONDS}" ] &&
+        [ "${OCSP_WARNING_SECONDS}" -lt "${OCSP_CRITICAL_SECONDS}" ]; then
+        unknown "--ocsp-warning must be at least --ocsp-critical"
+    fi
+    if [ -n "${REQUIRE_CRL}" ] && [ -z "${CRL}" ]; then
+        unknown "--require-crl conflicts with --ignore-crl"
+    fi
+    if [ -n "${REQUIRE_OCSP}" ] && { [ -z "${OCSP}" ] || [ -n "${OCSP_IGNORE_ERRORS}${OCSP_IGNORE_TIMEOUT}" ]; }; then
+        unknown "--require-ocsp conflicts with ignored OCSP checks"
+    fi
     if [ -n "${LAST_ELEMENT_ONLY}" ] && { [ -n "${FIRST_ELEMENT_ONLY}" ] || [ -n "${ELEMENT_SPECIFIED}" ] || [ -n "${SKIP_ELEMENT}" ]; }; then
         unknown "--last-element-only cannot be combined with --first-element-only, --element or --skip-element"
     fi
@@ -5122,6 +5530,11 @@ main() {
     ##############################################################################
     # curl
 
+    # File URIs need curl even when both revocation methods are disabled.
+    FILE_URI=''
+    if [ -n "${FILE}" ]; then
+        FILE_URI=$(printf '%s\n' "${FILE}" | "${GREP_BIN}" '^[a-z][a-z+.-]*://')
+    fi
     if [ -z "${CURL_BIN}" ]; then
         if [ -n "${SSL_LAB_CRIT_ASSESSMENT}" ] ||
             [ -n "${OCSP}" ] ||
@@ -5320,6 +5733,7 @@ main() {
 }
 
 check_endpoint() {
+    if [ -n "${SHOW_TIMINGS}" ]; then dns_start=$(clock_ms); fi
     # Check if the host can be resolved
 
     if [ -n "${DO_NOT_RESOLVE}" ] && [ -n "${RESOLVE_OVER_HTTP}" ]; then
@@ -5521,6 +5935,7 @@ check_endpoint() {
 
     fi
 
+    if [ -z "${FILE}" ]; then record_timing dns "${dns_start}"; fi
     debuglog "SNI                 = ${SNI}"
     debuglog "HOST_NAME           = ${HOST_NAME}"
     debuglog "HOST_ADDR           = ${HOST_ADDR}"
@@ -5696,13 +6111,6 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     fi
 
-    if [ -n "${FILE}" ]; then
-        # is $FILE a URI? We detect URIs with an "authority" part, since locat paths are specified directly
-        # see https://en.wikipedia.org/wiki/Uniform_Resource_Identifier for the syntax
-        FILE_URI=$(echo "${FILE}" | "${GREP_BIN}" '^[a-z][a-z+.-]*://')
-        debuglog "${FILE} is an URI with an authority"
-        debuglog "  URI: ${FILE_URI}"
-    fi
     if [ -n "${FILE}" ]; then
 
         if [ -n "${FILE_URI}" ]; then
@@ -6580,6 +6988,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     # shellcheck disable=SC2086
     trap_with_arg cleanup ${SIGNALS}
 
+    if [ -n "${SHOW_TIMINGS}" ]; then fetch_start=$(clock_ms); fi
     fetch_certificate
 
     if ascii_grep 'sslv3[ ]alert[ ]unexpected[ ]message' "${ERROR}"; then
@@ -6602,6 +7011,12 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     fi
 
     ####################
+    if [ -n "${FILE}" ]; then
+        record_timing file "${fetch_start}"
+    else
+        record_timing tls "${fetch_start}"
+    fi
+
     # check HTTP headers
 
     if [ -n "${REQUIRED_HTTP_HEADERS}" ] ||
@@ -6758,6 +7173,15 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     ################################################################################
     # Parse the X.509 certificate or crl
+    if [ "${OPENSSL_COMMAND}" = x509 ]; then
+        create_temporary_file
+        CHAIN_CACHE=${TEMPFILE}
+        create_temporary_file
+        LEAF_TEXT=${TEMPFILE}
+        # shellcheck disable=SC2086
+        "${OPENSSL}" x509 -in "${CERT}" ${OPENSSL_PARAMS} -noout -text >"${LEAF_TEXT}" || unknown "Unable to read certificate"
+        cache_chain
+    fi
     DATE="$(extract_cert_attribute 'enddate' "${CERT}")"
     debuglog "Valid until ${DATE}"
     info "Valid until" "${DATE}"
@@ -6870,11 +7294,23 @@ EOF
 
         # Keep the original numbering for diagnostics and performance data.
         CHAIN_START=1
-        if [ -n "${LAST_ELEMENT_ONLY}" ] && [ "${NUM_CERTIFICATES}" -gt 0 ]; then
+        CHAIN_END=${NUM_CERTIFICATES}
+        if [ -n "${ONLY_ELEMENT}" ]; then
+            CHAIN_START=${ONLY_ELEMENT}
+            CHAIN_END=${ONLY_ELEMENT}
+        elif [ -n "${LAST_ELEMENT_ONLY}" ]; then
             CHAIN_START=${NUM_CERTIFICATES}
+        elif [ -n "${FIRST_ELEMENT_ONLY}" ]; then
+            CHAIN_END=1
+        elif [ "${ELEMENT}" -gt 0 ] && [ "${ELEMENT}" -lt "${CHAIN_END}" ]; then
+            CHAIN_END=${ELEMENT}
         fi
+        if [ "${CHAIN_START}" -gt "${NUM_CERTIFICATES}" ] || [ "${NUM_CERTIFICATES}" -eq 0 ]; then
+            unknown "Certificate index outside the delivered chain"
+        fi
+        selected_count=0
         CERT_IN_CHAIN=${CHAIN_START}
-        while [ "${CERT_IN_CHAIN}" -le "${NUM_CERTIFICATES}" ]; do
+        while [ "${CERT_IN_CHAIN}" -le "${CHAIN_END}" ]; do
 
             debuglog "    extracting issuer for element ${CERT_IN_CHAIN}"
             if list_contains "${SKIP_ELEMENT}" "${CERT_IN_CHAIN}"; then
@@ -6883,13 +7319,13 @@ EOF
                 continue
             fi
 
+            selected_count=$((selected_count + 1))
             if [ -n "${ISSUERS}" ]; then
                 # add a newline
                 ISSUERS="${ISSUERS}
 "
             fi
-            CERT_ELEMENT="$(sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' "${CERT}" |
-                awk -v n="${CERT_IN_CHAIN}" '/-BEGIN CERTIFICATE-/{l++} (l==n) {print}')"
+            CERT_ELEMENT=$(chain_pem "${CERT_IN_CHAIN}")
 
             # get the organization and common name
 
@@ -6912,10 +7348,11 @@ EOF
             fi
 
             CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
-            if [ "${ELEMENT}" -ne 0 ] && [ $((ELEMENT - CERT_IN_CHAIN)) -lt 0 ]; then
-                break
-            fi
         done
+
+        if [ "${selected_count}" -eq 0 ]; then
+            unknown "No certificate selected for checking"
+        fi
 
         # A standalone self-signed certificate is not an extra root.
 
@@ -6949,27 +7386,8 @@ EOF
     # we just consider the first HTTP(S) URI
     ISSUER_URI="$(extract_cert_attribute 'issuer_uri_single' "${CERT}")"
 
-    # Check OCSP stapling
     if [ -n "${REQUIRE_OCSP_STAPLING}" ]; then
-
-        "${GREP_BIN}" -F -A 17 'OCSP response:' "${CERT}" >"${OCSP_RESPONSE_TMP}"
-
-        debuglog "${OCSP_RESPONSE_TMP}"
-
-        if ! ascii_grep 'Next Update' "${OCSP_RESPONSE_TMP}"; then
-            prepend_critical_message "OCSP stapling not enabled"
-        else
-            NEXT_UPDATE=$("${GREP_BIN}" -o 'Next Update: .*$' "${OCSP_RESPONSE_TMP}" | cut -b14-)
-            hours_until "${NEXT_UPDATE}"
-            OCSP_EXPIRES_IN_HOURS="${HOURS_UNTIL}"
-            verboselog "OCSP stapling expires in ${OCSP_EXPIRES_IN_HOURS} hours"
-            if [ -n "${OCSP_CRITICAL}" ] && compare "${OCSP_CRITICAL}" '>=' "${OCSP_EXPIRES_IN_HOURS}"; then
-                prepend_critical_message "${OPENSSL_COMMAND} OCSP stapling will expire in ${OCSP_EXPIRES_IN_HOURS} hour(s) on ${NEXT_UPDATE}"
-            elif [ -n "${OCSP_WARNING}" ] && compare "${OCSP_WARNING}" '>=' "${OCSP_EXPIRES_IN_HOURS}"; then
-                append_warning_message "${OPENSSL_COMMAND} OCSP stapling will expire in ${OCSP_EXPIRES_IN_HOURS} hour(s) on ${NEXT_UPDATE}"
-            fi
-        fi
-
+        check_staple
     fi
 
     PUB_KEY_ALGORITHM="$(extract_cert_attribute 'pub_key_algo' "${CERT}" | sed 's/.*: //')"
@@ -7352,75 +7770,53 @@ EOF
     fi
 
     ################################################################################
-    # Check the validity
-    if [ -z "${NOEXP}" ]; then
-
-        debuglog "Checking expiration date"
-        if [ -n "${FIRST_ELEMENT_ONLY}" ] || [ "${OPENSSL_COMMAND}" = "crl" ]; then
-            debuglog "Only one element or CRL"
-            DATE_TMP="$(cat "${CERT}")"
-            check_cert_end_date "${DATE_TMP}"
-        else
-            # a file could contain more than one certificate for the same CN
-            # if both a valid and an expired certificate for the same CN are present
-            # browsers usually do not complain (see #416)
-
-            # list of CNs for which a valid certificate was found
-            CN_OK=''
-            CN_EXPIRED_CRITICAL=''
-            CN_EXPIRED_WARNING=''
-
-            CERT_IN_CHAIN=${CHAIN_START}
-            while [ "${CERT_IN_CHAIN}" -le "${NUM_CERTIFICATES}" ]; do
-
-                debuglog '------------------------------------------------------------------------------'
-                debuglog "-- Checking element ${CERT_IN_CHAIN}"
-
-                if list_contains "${SKIP_ELEMENT}" "${CERT_IN_CHAIN}"; then
-                    debuglog "    skipping element ${CERT_IN_CHAIN}"
-                    CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
-                    continue
-                fi
-
-                elem_number=$((CERT_IN_CHAIN))
-                chain_element=$(sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' "${CERT}" |
-                    awk -v n="${CERT_IN_CHAIN}" '/-BEGIN CERTIFICATE-/{l++} (l==n) {print}')
-
-                check_cert_end_date "${chain_element}" "${elem_number}"
-
-                if [ -n "${CRL}" ]; then
-                    debuglog '------------------------------------------------------------------------------'
-                    check_crl "${chain_element}" "${elem_number}"
-                fi
-
-                debuglog '------------------------------------------------------------------------------'
-                check_ocsp "${chain_element}" "${elem_number}"
-
-                CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
-                if [ "${ELEMENT}" -ne 0 ] && [ $((ELEMENT - CERT_IN_CHAIN)) -lt 0 ]; then
-                    break
-                fi
-
-            done
-
-            debuglog '------------------------------------------------------------------------------'
-
+    # Revocation is independent of expiry and uses the same selection as issuer checks.
+    VALID_IDENTITIES=''
+    CN_EXPIRED_CRITICAL=''
+    CN_EXPIRED_WARNING=''
+    if [ "${OPENSSL_COMMAND}" = crl ]; then
+        if [ -n "${REQUIRE_OCSP}${REQUIRE_CRL}${ONLY_ELEMENT}${MINIMUM_SECONDS}" ]; then
+            unknown "The selected option requires an X.509 certificate"
         fi
+        if [ -z "${NOEXP}" ]; then
+            check_cert_end_date "$(cat "${CERT}")"
+        fi
+    else
+        CERT_IN_CHAIN=${CHAIN_START}
+        while [ "${CERT_IN_CHAIN}" -le "${CHAIN_END}" ]; do
+            elem_number=${CERT_IN_CHAIN}
+            CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
+            if list_contains "${SKIP_ELEMENT}" "${elem_number}"; then
+                continue
+            fi
+            chain_element=$(chain_pem "${elem_number}")
+            if [ -z "${NOEXP}" ]; then
+                check_cert_end_date "${chain_element}" "${elem_number}"
+            fi
+            if [ -n "${CRL}" ]; then
+                if [ -n "${SHOW_TIMINGS}" ]; then phase_start=$(clock_ms); fi
+                check_crl "${chain_element}" "${elem_number}"
+                record_timing "crl-${elem_number}" "${phase_start}"
+            fi
+            if [ -n "${OCSP}" ]; then
+                if [ -n "${SHOW_TIMINGS}" ]; then phase_start=$(clock_ms); fi
+                check_ocsp "${chain_element}" "${elem_number}"
+                record_timing "ocsp-${elem_number}" "${phase_start}"
+            fi
+        done
+    fi
 
-        # a file could contain more than one certificate for the same CN
-        # if both a valid and an expired certificate for the same CN are present
-        # browsers usually do not complain (see #416)
-
+    if [ -z "${NOEXP}" ]; then
         # loop over the criticals
         if [ -n "${CN_EXPIRED_CRITICAL}" ]; then
             while IFS= read -r critical; do
 
-                CN_TMP=$(echo "${critical}" | sed 's/:.*//')
+                IDENTITY_TMP=$(echo "${critical}" | sed 's/:.*//')
                 REPLACE_CURRENT_MESSAGE=$(echo "${critical}" | sed -e 's/^[^:]*://' -e 's/:.*//')
                 MESSAGE_TMP=$(echo "${critical}" | sed 's/^[^:]*:[^:]*://')
 
-                # check if the warning is overridden by another certificate for the same CN
-                if list_contains "${CN_OK}" "${CN_TMP}"; then
+                # check if the warning is overridden by an equivalent certificate in the same file
+                if list_contains "${VALID_IDENTITIES}" "${IDENTITY_TMP}"; then
                     verboselog "Both a valid and an expired certificate were found"
                     if [ -n "${CHECK_CHAIN}" ]; then
                         prepend_critical_message "Both a valid and an expired certificate were found"
@@ -7438,12 +7834,12 @@ INPUT
         if [ -n "${CN_EXPIRED_WARNING}" ]; then
             while IFS= read -r warning; do
 
-                CN_TMP=$(echo "${warning}" | sed 's/:.*//')
+                IDENTITY_TMP=$(echo "${warning}" | sed 's/:.*//')
                 REPLACE_CURRENT_MESSAGE=$(echo "${warning}" | sed -e 's/^[^:]*://' -e 's/:.*//')
                 MESSAGE_TMP=$(echo "${warning}" | sed 's/^[^:]*:[^:]*://')
 
-                # check if the warning is overridden by another certificate for the same CN
-                if list_contains "${CN_OK}" "${CN_TMP}"; then
+                # check if the warning is overridden by an equivalent certificate in the same file
+                if list_contains "${VALID_IDENTITIES}" "${IDENTITY_TMP}"; then
                     verboselog "Both a valid and an expired certificate were found"
                     if [ -n "${CHECK_CHAIN}" ]; then
                         prepend_critical_message "Both a valid and an expired certificate were found"
@@ -7832,48 +8228,25 @@ ${WARNING}"
 
     ##############################################################################
     # Check total certificate validity
-    if [ -z "${IGNORE_MAXIMUM_VALIDITY}" ]; then
-
-        # we check only for HTTP protocols, files or if --maximum-validity was specified
-        if [ -z "${PROTOCOL}" ] ||
-            [ "${PROTOCOL}" = 'https' ] ||
-            [ "${PROTOCOL}" = 'h2' ] ||
-            [ -n "${MAXIMUM_VALIDITY}" ] ||
-            [ -n "${FILE}" ]; then
-
-            hours_until "${DATE}"
-            HOURS_UNTIL_END_DATE="${HOURS_UNTIL}"
-
-            debuglog "Total certificate validity: ${HOURS_UNTIL} hours until ${DATE}"
-
-            hours_until "${START_DATE}"
-            HOURS_FROM_START_DATE="${HOURS_UNTIL}"
-
-            debuglog "Total certificate validity: ${HOURS_UNTIL} hours until ${START_DATE}"
-
-            # no decimals even if --precision was specified
-            TOTAL_CERT_VALIDITY=$(compute "(${HOURS_UNTIL_END_DATE} - ${HOURS_FROM_START_DATE})/24" 0)
-
-            debuglog "Total certificate validity in days: ${TOTAL_CERT_VALIDITY}"
-
-            LIMIT=397
-            if [ -n "${MAXIMUM_VALIDITY}" ]; then
-                LIMIT="${MAXIMUM_VALIDITY}"
-            fi
-
-            # a certificate cannot be valid for more than 13 months (397 days)
-            if [ "${TOTAL_CERT_VALIDITY}" -gt "${LIMIT}" ]; then
-                prepend_critical_message "The certificate cannot be valid for more than ${LIMIT} days (${TOTAL_CERT_VALIDITY})"
-            else
-                verboselog "The certificate validity (${TOTAL_CERT_VALIDITY}) is shorter then the maximum (${LIMIT})"
-            fi
-
-        else
-
-            verboselog "Skipping maximum validity test for non HTTP protocols"
-
+    # Compare the full leaf lifetime in seconds without rounding either date.
+    if [ "${OPENSSL_COMMAND}" = x509 ] && { [ -n "${MINIMUM_SECONDS}" ] || [ -z "${IGNORE_MAXIMUM_VALIDITY}" ]; }; then
+        hours_until "${DATE}"
+        leaf_end=${DATE_SECONDS}
+        hours_until "${START_DATE}"
+        leaf_lifetime=$((leaf_end - DATE_SECONDS))
+        if [ -n "${MINIMUM_SECONDS}" ] && [ "${leaf_lifetime}" -lt "${MINIMUM_SECONDS}" ]; then
+            prepend_critical_message "Certificate lifetime is shorter than the minimum (${leaf_lifetime} < ${MINIMUM_SECONDS} seconds)"
         fi
-
+        if [ -z "${IGNORE_MAXIMUM_VALIDITY}" ] && {
+            [ -z "${PROTOCOL}" ] || [ "${PROTOCOL}" = https ] || [ "${PROTOCOL}" = h2 ] ||
+                [ -n "${MAXIMUM_VALIDITY}${FILE}" ]
+        }; then
+            LIMIT=${MAXIMUM_VALIDITY:-397}
+            limit_seconds=$(duration_seconds "${LIMIT}" 86400) || unknown "Invalid maximum certificate lifetime"
+            if [ "${leaf_lifetime}" -gt "${limit_seconds}" ]; then
+                prepend_critical_message "The certificate cannot be valid for more than ${LIMIT} days (${leaf_lifetime} seconds)"
+            fi
+        fi
     fi
 
     ##############################################################################

@@ -43,6 +43,7 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 15
+      --critical-hours hours       Set the critical threshold in hours
       --critical-chain value       Critical threshold for chain elements
                                    after the leaf. Defaults to --critical.
       --check-chain                Warn on an unnecessary root certificate.
@@ -175,6 +176,7 @@ Options:
       --init-host-cache            Initialize the host cache
       --issuer-cert-cache dir      Directory where to store issuer
                                    certificates cache
+      --json                       Print a JSON report using Python 3
       --jks-alias alias            Alias name of the Java KeyStore entry
                                    (requires --file)
    -K,--clientkey path             Use client certificate key to authenticate
@@ -197,6 +199,7 @@ Options:
                                    (can be specified multiple times)
                                    For an IP target, explicit matches replace
                                    the automatic IP address check.
+      --minimum-validity days      Minimum total leaf lifetime in days
       --maximum-validity [days]    The maximum validity of the certificate
                                    must not exceed 'days' (default 397)
                                    This check is automatic for HTTPS
@@ -265,6 +268,9 @@ Options:
       --require-no-tls1            Critical if TLS 1 is offered
       --require-no-tls1_1          Critical if TLS 1.1 is offered
       --require-no-tls1_2          Critical if TLS 1.2 is offered
+      --only-element number        Check just certificate N (1-based)
+      --require-crl                Require a verified CRL per certificate
+      --require-ocsp               Require a verified good OCSP response
       --require-ocsp-stapling      Require OCSP stapling
       --require-purpose usage      Require the specified key usage (can be
                                    specified more then once)
@@ -286,6 +292,8 @@ Options:
                                    description of what each level means
    -s,--selfsigned                 Allow self-signed certificates
       --serial serialnum           Pattern to match the serial number
+      --show-chain                 Show the entire delivered chain
+      --show-timings               Show phase timings in milliseconds
       --skip-element number        Skip certificate N (1-based, repeatable)
       --sni name                   Set the TLS SNI (Server Name Indication)
                                    extension in the ClientHello message to
@@ -314,6 +322,9 @@ Options:
                                    Can be fractional days, e.g., 0.5, or a
                                    percentage of lifetime remaining, e.g. 10%
                                    Default: 20
+      --warning-hours hours        Set the warning threshold in hours
+      --warning-remaining-seconds seconds
+                                   Set the warning threshold in seconds
       --warning-chain value        Warning threshold for chain elements
                                    after the leaf. Defaults to --warning.
       --xmpphost name              Specify the host for the 'to' attribute
@@ -376,6 +387,56 @@ Deprecated options:
 
 Report bugs to https://github.com/matteocorti/check_ssl_cert/issues
 ```
+
+## Certificate selection and revocation
+
+Certificate positions start at 1 and follow the order sent by the server.
+Use `--element 3` to check certificates 1 through 3 or `--only-element 3` to
+check certificate 3 alone. `--skip-element` removes positions without
+extending the range. Empty selections return UNKNOWN. Choose only one of
+`--element`, `--only-element`, `--first-element-only` and `--last-element-only`.
+Leaf hostname and trust checks still apply.
+
+**Upgrade note.** `--ignore-exp` now skips expiration checks while keeping
+CRL and OCSP checks active. `--first-element-only` checks the leaf for
+revocation. For offline files, explicitly add `--ignore-crl --ignore-ocsp`
+if revocation lookups are unwanted.
+
+* `--require-crl` requires OpenSSL to verify a current CRL against the
+  configured trust store for every selected certificate.
+* `--require-ocsp` requires a verified good direct response for every
+  selected certificate. The maximum status age is 24 hours. Use
+  `--first-element-only` for a leaf-only policy. Missing distribution points,
+  unavailable status and failed verification are critical in strict mode.
+* `--require-ocsp-stapling` requires a live TLS endpoint and an OpenSSL
+  client supporting `-ocsp_check_leaf` (3.6 or later). Older clients return
+  UNKNOWN. The staple must identify the leaf, report good status and include
+  current This Update and Next Update dates. The optional OCSP warning
+  and critical thresholds are in hours.
+
+## Short-lived certificates and reports
+
+```sh
+check_ssl_cert -H example.com --warning-hours 12 --critical-hours 2
+check_ssl_cert -H example.com --warning-remaining-seconds 900 --critical-hours 0.1
+check_ssl_cert -H example.com --minimum-validity 7 --show-chain --show-timings
+check_ssl_cert -H example.com --json --show-timings --lifetime-percentage
+```
+
+Hour and second options replace the corresponding standard thresholds.
+Specify both when using short windows because the default critical threshold
+remains 15 days. Fractions are truncated to whole seconds. Minimum and maximum
+validity compare the full leaf lifetime to the limits in days.
+
+`--json` requires Python 3 and preserves the monitoring exit code. The JSON
+object contains `status`, `exit_code`, `message`, and `chain`. When present,
+`performance` lists metric names and values with units. `timings_ms` records
+phase, address and duration when requested. Chain entries include the address,
+original position, subject, issuer and validity dates, even for positions
+excluded from expiration checks. The text form is available via `--show-chain`.
+Timing data includes completed stages and total runtime. Without Perl
+Time::HiRes the clock has one-second resolution. These reports cannot be
+combined with `--prometheus`.
 
 ## Expiration thresholds
 

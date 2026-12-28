@@ -379,7 +379,7 @@ testLetsEncrypt() {
 
 testFileAndAltNames() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --match corti.li --match matteocorti.ch
+    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --match corti.li --match matteocorti.ch
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -737,14 +737,14 @@ testForceHTTP2() {
 
 testCertificateWithoutCN() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_subject_without_cn.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-incomplete-chain --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_subject_without_cn.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-incomplete-chain
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testCertificateWithEmptySubject() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_empty_subject.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-incomplete-chain --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -m www.uue.org -f ./cert_with_empty_subject.crt --force-perl-date --ignore-sig-alg --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-incomplete-chain
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }

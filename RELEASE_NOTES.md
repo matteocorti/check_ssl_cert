@@ -1,3 +1,6 @@
- * Use `--warning 25% --critical 10% --warning-chain 30 --critical-chain 15` to check the leaf by percentage and the remaining chain by days (#595). Each omitted chain threshold inherits its standard value.
- * Add `--lifetime-percentage` to expose remaining lifetime as a percentage in Nagios performance data and Prometheus. Existing metric names and default output are preserved.
- * The plugin compares expiration times in seconds when selecting the earliest certificate, escapes special characters in Prometheus labels and returns `UNKNOWN` when OpenSSL fails without an expiration verdict.
+ * **Upgrade note.** `--ignore-exp` and `--first-element-only` now retain revocation checks. For offline files, use `--ignore-crl --ignore-ocsp` to disable both explicitly.
+ * `--require-ocsp-stapling` now requires OpenSSL 3.6 or later with `-ocsp_check_leaf`. Unsupported clients return UNKNOWN. Use `--require-crl` and `--require-ocsp` for strict checks of each selected certificate.
+ * `--only-element N` selects one certificate. Skipping an element no longer extends the requested range. Invalid indices and empty selections return UNKNOWN.
+ * `--minimum-validity` and `--maximum-validity` compare full leaf lifetimes in seconds. Use `--warning-hours`, `--critical-hours` or `--warning-remaining-seconds` for short-lived certificates.
+ * `--json` (Python 3), `--show-chain` and `--show-timings` add optional reporting. The plugin reuses certificate attributes within each check.
+ * Duplicate file entries must match subject, issuer, public key and SANs before a valid certificate can suppress an expiration alert.

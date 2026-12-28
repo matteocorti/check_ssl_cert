@@ -1,5 +1,25 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (check_endpoint): Bound chain selection before
+        applying skips. Reject invalid and empty selections. Decouple
+        expiry and revocation. Compare full validity in seconds.\n        (run_check): Detect URI inputs before deciding whether curl is needed.
+        (check_cert_end_date): Narrow duplicate suppression to equivalent
+        file entries. Add short-duration thresholds and minimum lifetime.
+        (check_staple, strict_ocsp, check_crl): Verify stapled status
+        and add opt-in strict CRL and direct OCSP checks.
+        (main, run_check, cache_chain): Add JSON, chain and timing
+        reports and cache certificate data for the current check.
+        * test/unit_tests.sh, test/integration_tests.sh,
+        test/extended_checks.py: Add offline signed revocation fixtures
+        and regression coverage. Keep archived file tests offline.
+        * README.md, check_ssl_cert.1, utils/help.txt,
+        check_ssl_cert_icinga2.conf, check_ssl_cert.completion: Document
+        options and compatibility requirements.
+        * NEWS.md, RELEASE_NOTES.md, VERSION, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.109.0.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert (parse_command_line_options, check_cert_end_date):
         Add --warning-chain and --critical-chain with per-option fallback
         and per-certificate resolution of mixed thresholds (#595).

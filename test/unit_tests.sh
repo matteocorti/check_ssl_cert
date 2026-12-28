@@ -520,21 +520,21 @@ testNotLongerValidThan() {
 
 testDERCert() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./der.cer --ignore-sct --ignore-exp --allow-empty-san -s
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./der.cer --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --allow-empty-san -s
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testDERCertURI() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f "file://${PWD}/der.cer" --ignore-sct --ignore-exp --allow-empty-san -s
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f "file://${PWD}/der.cer" --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --allow-empty-san -s
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testDERCertSymbolicLink() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./derlink.cer --ignore-sct --ignore-exp --allow-empty-san -s
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -f ./derlink.cer --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --allow-empty-san -s
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -674,7 +674,7 @@ testCertificateWithEmptySAN() {
     CERT=$(createSelfSignedCertificate 30)
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp -m localhost
+    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp --ignore-ocsp --ignore-crl -m localhost
     EXIT_CODE=$?
 
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
@@ -685,7 +685,7 @@ testCertificateWithEmptySANFail() {
     CERT=$(createSelfSignedCertificate 30)
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp -m wrong.com
+    ${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --selfsigned --allow-empty-san --ignore-sig-alg --ignore-exp --ignore-ocsp --ignore-crl -m wrong.com
     EXIT_CODE=$?
 
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
@@ -994,7 +994,7 @@ testRequireNoTlsWithoutNmap() {
     # silently succeed. --assume-online disables nmap deterministically,
     # independently of whether nmap is installed on the test system.
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
     EXIT_CODE=$?
     assertEquals "--require-no-tls1 without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
     assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
@@ -1403,7 +1403,7 @@ testMaximumValidityIgnored() {
 
 testChainOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1480,6 +1480,78 @@ testCheckendFailure() (
     (checkend 'invalid input' 0)
     assertEquals 'execution failure is UNKNOWN' 3 $? || exit 1
 )
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testStapledStatus() (
+    create_temporary_test_file
+    CERT=${TEMPFILE}
+    create_temporary_test_file
+    OCSP_RESPONSE_TMP=${TEMPFILE}
+    trap 'rm -f "${CERT}" "${OCSP_RESPONSE_TMP}"' EXIT
+    SERIAL=002A
+    hours_until() {
+        now=100
+        case "$1" in
+        *2025*) DATE_SECONDS=50 ;;
+        *2028*) DATE_SECONDS=200 ;;
+        *) DATE_SECONDS='' ;;
+        esac
+        HOURS_UNTIL=0
+    }
+    prepend_critical_message() { verdict=critical; }
+    append_warning_message() { verdict=warning; }
+    for scenario in good revoked unknown expired future malformed missing mismatch warning critical; do
+        this=2025
+        next=2028
+        serial=2A
+        state=good
+        want=critical
+        verdict=ok
+        OCSP_CRITICAL=''
+        OCSP_WARNING=''
+        case "${scenario}" in
+        good) want=ok ;;
+        revoked | unknown) state=${scenario} ;;
+        expired) next=2025 ;;
+        future) this=2028 ;;
+        malformed) next=bad ;;
+        missing) next='' ;;
+        mismatch) serial=2B ;;
+        warning)
+            OCSP_WARNING=1
+            OCSP_WARNING_SECONDS=110
+            want=warning
+            ;;
+        critical)
+            OCSP_CRITICAL=1
+            OCSP_CRITICAL_SECONDS=110
+            ;;
+        *) exit 1 ;;
+        esac
+        {
+            echo 'OCSP response:'
+            echo '    OCSP Response Status: successful (0x0)'
+            echo "    Serial Number: ${serial}"
+            echo "    Cert Status: ${state}"
+            echo "    This Update: Jan  1 00:00:00 ${this} GMT"
+            # The update is deliberately beyond the former 17-line limit.
+            awk 'BEGIN {for(i=0;i<20;i++) print ""}'
+            if [ -n "${next}" ]; then echo "    Next Update: Jan  1 00:00:00 ${next} GMT"; fi
+            echo '---'
+        } >"${CERT}"
+        check_staple
+        assertEquals "staple ${scenario}" "${want}" "${verdict}" || exit 1
+    done
+)
+
+testExtendedChecks() {
+    if command -v python3 >/dev/null && "${OPENSSL}" version | grep -Eq '^OpenSSL [34][.]'; then
+        OPENSSL="${OPENSSL}" python3 ./extended_checks.py
+        assertEquals 'offline certificate and revocation checks' 0 "$?"
+    else
+        echo 'Extended signed fixtures require Python 3 and OpenSSL 3 or 4'
+    fi
+}
 
 testChainThresholds() {
     createTestChain rsa rsa rsa
@@ -1580,14 +1652,14 @@ testSkipElementDate() {
 
 testChainFail() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --allow-empty-san --ignore-sct --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
 testChainFailIgnored() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --ignore-incomplete-chain --allow-empty-san --ignore-sct --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} -f ./incomplete_chain.pem --ignore-incomplete-chain --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1595,7 +1667,7 @@ testChainFailIgnored() {
 testJavaKeyStore1() {
     if [ -n "${KEYTOOL}" ]; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} --file ./keystore.jks --password changeit --jks-alias google-com --ignore-incomplete-chain --ignore-exp
+        ${SCRIPT} ${TEST_DEBUG} --file ./keystore.jks --password changeit --jks-alias google-com --ignore-incomplete-chain --ignore-exp --ignore-ocsp --ignore-crl
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
