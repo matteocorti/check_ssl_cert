@@ -1,7 +1,7 @@
 .\" Process this file with
 .\" groff -man -Tascii check_ssl_cert.1
 .\"
-.TH "check_ssl_cert" 1 "December, 2026" "2.109.1" "USER COMMANDS"
+.TH "check_ssl_cert" 1 "December, 2026" "2.110.0" "USER COMMANDS"
 .SH NAME
 check_ssl_cert \- checks the validity of X.509 certificates
 .SH SYNOPSIS
@@ -472,10 +472,13 @@ Check just certificate N (1-based). Applies to issuer, expiry and revocation che
 Require a verified CRL per certificate. Applies to every selected certificate, including a selected root.
 .TP
 .BR "   --require-ocsp"
-Require a verified good OCSP response. Checks the responder for each selected certificate. Incompatible with ignored OCSP errors.
+Require a verified good OCSP response. Checks the responder for each selected certificate. Incompatible with ignored OCSP errors. Does not require OpenSSL 3.6. Use -v for failure details.
 .TP
 .BR "   --require-ocsp-stapling"
 Require OCSP stapling with signature verification by s_client -ocsp_check_leaf (OpenSSL 3.6 or later). Missing, stale or inconclusive staples fail. Unsupported clients return UNKNOWN.
+.TP
+.BR "   --require-ocsp-stapling-legacy"
+Check the stapled leaf serial, status and dates without OCSP signature verification. Mutually exclusive with verified stapling. Never selected automatically.
 .TP
 .BR "    --require-purpose" " usage"
 Require the specified key usage (can be specified more then once)

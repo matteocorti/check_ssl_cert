@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.109.1
+VERSION=2.110.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -559,6 +559,7 @@ usage() {
     echo "      --require-crl                Require a verified CRL per certificate"
     echo "      --require-ocsp               Require a verified good OCSP response"
     echo "      --require-ocsp-stapling      Require OCSP stapling"
+    echo "      --require-ocsp-stapling-legacy Check stapling without signature verification"
     echo "      --require-purpose usage      Require the specified key usage (can be"
     echo "                                   specified more then once)"
     echo "      --require-purpose-critical   The key usage must be critical"
@@ -2346,7 +2347,10 @@ strict_ocsp() {
         *) continue ;;
         esac
         remaining=$((TIMEOUT - ($(date +%s) - START_TIME)))
-        [ "${remaining}" -gt 0 ] || break
+        if [ "${remaining}" -le 0 ]; then
+            verboselog "OCSP time budget exhausted for element ${el_number}"
+            break
+        fi
         # Require successful signature and path verification, plus a fresh result.
         # shellcheck disable=SC2086
         if answer=$("${OPENSSL}" ocsp -timeout "${remaining}" -no_nonce -validity_period 0 -status_age 86400 \
@@ -2354,6 +2358,7 @@ strict_ocsp() {
             ${ROOT_CA} -url "${responder}" 2>&1); then
             if ! printf '%s\n' "${answer}" | grep -Fq 'Response verify OK' ||
                 printf '%s\n' "${answer}" | grep -Eiq 'invalid|error|warning|expired'; then
+                verboselog "OCSP verification or freshness check failed for element ${el_number}: ${answer}"
                 continue
             fi
             if list_contains "${answer}" "${CERT_ELEMENT}: revoked"; then
@@ -2363,6 +2368,9 @@ strict_ocsp() {
             if list_contains "${answer}" "${CERT_ELEMENT}: good"; then
                 return
             fi
+            verboselog "OCSP status inconclusive for element ${el_number}: ${answer}"
+        else
+            verboselog "OpenSSL OCSP request failed for element ${el_number}: ${answer}"
         fi
     done
     prepend_critical_message "No verified good OCSP response for element ${el_number}"
@@ -2371,7 +2379,7 @@ strict_ocsp() {
 # Native s_client verification binds the staple to the leaf. Check the
 # displayed response separately for freshness and user-defined thresholds.
 check_staple() {
-    awk '/^OCSP response:/ {active=1}
+    awk '/^[[:space:]]*OCSP responses?:/ || /^OCSP Response Data:/ {active=1}
         active && (/^---/ || /^Certificate chain/ || /^ *Signature Algorithm:/) {exit}
         active {print}' "${CERT}" >"${OCSP_RESPONSE_TMP}"
     if ! grep -Eq 'OCSP Response Status: successful' "${OCSP_RESPONSE_TMP}"; then
@@ -3189,10 +3197,14 @@ fetch_certificate() {
         if [ -n "${FILE}" ] || [ "${PROTOCOL}" = tds ]; then
             unknown "OCSP stapling requires a live TLS endpoint"
         fi
-        if ! check_s_client_option '-ocsp_check_leaf'; then
+        if [ "${REQUIRE_OCSP_STAPLING}" = legacy ]; then
+            STATUS='-status'
+            verboselog "Legacy stapling checks do not verify the OCSP signature"
+        elif ! check_s_client_option '-ocsp_check_leaf'; then
             unknown "Verified OCSP stapling requires s_client -ocsp_check_leaf (OpenSSL 3.6 or later)"
+        else
+            STATUS='-status -ocsp_check_leaf -verify_return_error'
         fi
-        STATUS='-status -ocsp_check_leaf -verify_return_error'
     fi
 
     debuglog "fetch_certificate: PROTOCOL = ${PROTOCOL}"
@@ -4105,8 +4117,15 @@ parse_command_line_options() {
             DISALLOWED_PROTOCOLS="${DISALLOWED_PROTOCOLS} TLSv1.2"
             shift
             ;;
-        --require-ocsp-stapling)
-            REQUIRE_OCSP_STAPLING=1
+        --require-ocsp-stapling | --require-ocsp-stapling-legacy)
+            mode=verified
+            if [ "$1" = --require-ocsp-stapling-legacy ]; then
+                mode=legacy
+            fi
+            if [ -n "${REQUIRE_OCSP_STAPLING}" ] && [ "${REQUIRE_OCSP_STAPLING}" != "${mode}" ]; then
+                unknown "Choose either verified or legacy OCSP stapling"
+            fi
+            REQUIRE_OCSP_STAPLING=${mode}
             shift
             ;;
         --require-purpose-critical)

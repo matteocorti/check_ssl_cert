@@ -1,2 +1,3 @@
- * **Monitoring change.** Explicit `--check-ciphers` and `--check-ciphers-warnings` now return UNKNOWN when nmap is missing or disabled, including with `--assume-online`. Previously, a skipped check could report OK (#597, #598).
- * When only `--all` or `--all-local` enables cipher checks, the plugin skips them if nmap is unavailable. The existing CRITICAL result for proxy use without `--nmap-with-proxy` is unchanged.
+ * Fixed stapling checks for plural OCSP response headings (#596).
+ * Added `--require-ocsp-stapling-legacy` for clients without native staple verification. It checks status, serial and dates without verifying the OCSP signature. Verified mode never falls back automatically.
+ * Added verbose diagnostics for direct OCSP failures. Only verified stapling requires OpenSSL 3.6 or later.

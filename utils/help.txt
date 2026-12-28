@@ -184,6 +184,7 @@
 --require-crl;Require a verified CRL per certificate
 --require-ocsp;Require a verified good OCSP response
 --require-ocsp-stapling;Require OCSP stapling
+--require-ocsp-stapling-legacy;Check stapling without signature verification
 --require-purpose usage;Require the specified key usage (can be
 --require-purpose usage;specified more then once)
 --require-purpose-critical;The key usage must be critical

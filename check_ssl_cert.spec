@@ -1,4 +1,4 @@
-%global version          2.109.1
+%global version          2.110.0
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,9 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.110.0-0
+- Handle OCSP response headings, add legacy stapling and improve diagnostics
+
 * Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.109.1-0
 - Return UNKNOWN when explicit cipher checks cannot run without nmap
 

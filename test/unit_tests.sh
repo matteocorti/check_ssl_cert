@@ -1532,7 +1532,7 @@ testStapledStatus() (
     }
     prepend_critical_message() { verdict=critical; }
     append_warning_message() { verdict=warning; }
-    for scenario in good revoked unknown expired future malformed missing mismatch warning critical; do
+    for scenario in good plural data plural_revoked revoked unknown expired future malformed missing mismatch warning critical; do
         this=2025
         next=2028
         serial=2A
@@ -1542,7 +1542,8 @@ testStapledStatus() (
         OCSP_CRITICAL=''
         OCSP_WARNING=''
         case "${scenario}" in
-        good) want=ok ;;
+        good | plural | data) want=ok ;;
+        plural_revoked) state=revoked ;;
         revoked | unknown) state=${scenario} ;;
         expired) next=2025 ;;
         future) this=2028 ;;
@@ -1561,7 +1562,11 @@ testStapledStatus() (
         *) exit 1 ;;
         esac
         {
-            echo 'OCSP response:'
+            case "${scenario}" in
+            plural*) echo 'OCSP responses: ' ;;
+            data) echo 'OCSP Response Data:' ;;
+            *) echo 'OCSP response:' ;;
+            esac
             echo '    OCSP Response Status: successful (0x0)'
             echo "    Serial Number: ${serial}"
             echo "    Cert Status: ${state}"

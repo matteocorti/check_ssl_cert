@@ -272,6 +272,7 @@ Options:
       --require-crl                Require a verified CRL per certificate
       --require-ocsp               Require a verified good OCSP response
       --require-ocsp-stapling      Require OCSP stapling
+      --require-ocsp-stapling-legacy Check stapling without signature verification
       --require-purpose usage      Require the specified key usage (can be
                                    specified more then once)
       --require-purpose-critical   The key usage must be critical
@@ -413,6 +414,13 @@ if revocation lookups are unwanted.
   UNKNOWN. The staple must identify the leaf, report good status and include
   current This Update and Next Update dates. The optional OCSP warning
   and critical thresholds are in hours.
+* `--require-ocsp-stapling-legacy` requests a staple with `s_client -status`
+  and checks the leaf serial number, status and dates without verifying the
+  OCSP signature. Use it only if this weaker check is acceptable. The two
+  stapling modes are mutually exclusive. There is no automatic fallback.
+
+Direct OCSP checks use `openssl ocsp` independently of stapling and do
+not require OpenSSL 3.6. Use `-v` to see responder and verification errors.
 
 ## Short-lived certificates and reports
 

@@ -1,5 +1,10 @@
 # News
 
+* 2026-12-28 Version 2.110.0
+  * Fixed stapling checks for plural OCSP response headings (#596).
+  * Added `--require-ocsp-stapling-legacy` for clients without native staple verification. It checks status, serial and dates without verifying the OCSP signature. Verified mode never falls back automatically.
+  * Added verbose diagnostics for direct OCSP failures. Only verified stapling requires OpenSSL 3.6 or later.
+
 * 2026-12-28 Version 2.109.1
   * Explicit `--check-ciphers` and `--check-ciphers-warnings` now return UNKNOWN when nmap is missing or disabled (#597). The `--all` and `--all-local` presets still work without nmap.
 * 2026-12-28 Version 2.109.0
