@@ -1,5 +1,7 @@
 ## Unreleased
 
+ * Solaris could report valid DER certificates as invalid because its `file` command rejects `-L` and `-b`. Certificate and root CA checks now retry without those options.
+ * Unit and RPM test titles now use the standard spelling and capitalization of Linux distribution names. The Docker images are unchanged.
  * `--no-proxy` now clears inherited proxy settings before building OpenSSL and curl commands. This prevents connections to an unreachable proxy when a direct connection was requested.
  * On Solaris, certificate checks now read Subject Alternative Names without `grep -A` and prefer GNU `date` when installed. The script verifies BSD date parsing before using it and can fall back to Perl `Date::Parse`.
  * Local DANE tests now bypass proxies and host discovery. Unit and RPM job titles omit `:latest` while Docker still uses the same images.

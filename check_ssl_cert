@@ -3203,6 +3203,17 @@ write_mqtt_packets() {
 }
 
 ################################################################################
+# Solaris file follows symbolic links by default and lacks -L and -b.
+file_description() {
+    if description=$("${FILE_BIN}" -L -b "$1" 2>/dev/null); then
+        printf '%s\n' "${description}"
+    else
+        description=$("${FILE_BIN}" "$1") || return 1
+        printf '%s\n' "${description#"$1":}"
+    fi
+}
+
+################################################################################
 # Tries to fetch the certificate
 
 fetch_certificate() {
@@ -3355,7 +3366,7 @@ fetch_certificate() {
     elif [ -n "${FILE}" ]; then
 
         debuglog "check if we have to convert the file ${FILE} to PEM"
-        TYPE_TMP="$(${FILE_BIN} -L -b "${FILE}" | sed 's/.*://')"
+        TYPE_TMP="$(file_description "${FILE}")"
         debuglog "certificate type (1): ${TYPE_TMP}"
         create_temporary_file
         CONVERSION_ERROR=${TEMPFILE}
@@ -3377,7 +3388,7 @@ fetch_certificate() {
                 unknown "Error converting ${FILE}: ${CONVERSION_ERROR_TMP}"
             fi
 
-        elif [ -n "${JKSALIAS}" ] && "${FILE_BIN}" -L -b "${FILE}" | "${GREP_BIN}" -q -E 'KeyStore|data'; then
+        elif [ -n "${JKSALIAS}" ] && printf '%s\n' "${TYPE_TMP}" | "${GREP_BIN}" -q -E 'KeyStore|data'; then
 
             debuglog 'converting JKS to PEM'
 
@@ -3398,7 +3409,7 @@ fetch_certificate() {
                 unknown "Error converting JKS to PEM: ${CONVERSION_ERROR_TMP}"
             fi
 
-        elif "${FILE_BIN}" -L -b "${FILE}" | "${GREP_BIN}" -q -E '(data|Certificate)'; then
+        elif printf '%s\n' "${TYPE_TMP}" | "${GREP_BIN}" -q -E '(data|Certificate)'; then
 
             debuglog 'converting DER to PEM'
             "${OPENSSL}" x509 -inform der -in "${FILE}" -out "${CERT}" 2>"${CONVERSION_ERROR}"
@@ -3439,7 +3450,7 @@ fetch_certificate() {
         unset TIMEOUT_REASON
 
         debuglog "storing the certificate to ${CERT}"
-        TYPE_TMP="$(${FILE_BIN} -L -b "${CERT}" | sed 's/.*://')"
+        TYPE_TMP="$(file_description "${CERT}")"
         debuglog "certificate type (2): ${TYPE_TMP}"
 
         if ! "${GREP_BIN}" -q -F 'CRL' "${CERT}"; then
@@ -6117,7 +6128,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         elif [ -f "${ROOT_CA}" ]; then
 
             # check if the file is in DER format and has to be converted
-            if "${FILE_BIN}" -L -b "${ROOT_CA}" | "${GREP_BIN}" -E -q '(data|Certificate)'; then
+            if file_description "${ROOT_CA}" | "${GREP_BIN}" -E -q '(data|Certificate)'; then
 
                 create_temporary_file
                 ROOT_CA_PEM=${TEMPFILE}

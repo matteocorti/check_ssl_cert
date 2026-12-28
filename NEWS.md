@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Fixed DER certificate and root CA detection on Solaris, where `file` lacks `-L` and `-b`.
   * Fixed `--no-proxy` so inherited proxy settings no longer affect OpenSSL and curl arguments.
   * Fixed false missing Subject Alternative Name errors and incorrect date detection on Solaris.
   * Improved Solaris compatibility for grouped short options, certificate algorithm detection and numeric comparisons.

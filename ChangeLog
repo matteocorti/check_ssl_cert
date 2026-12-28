@@ -1,5 +1,15 @@
 2026-12-28  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (file_description): Fall back to plain file
+        when -L and -b are unsupported. Strip the filename before
+        identifying certificate and root CA formats. Reuse the input
+        file description for JKS and DER checks.
+        * .github/workflows/unit_tests.yml: Use standard Linux
+        distribution names in unit and RPM job and step titles without
+        changing Docker image names.
+
+2026-12-28  Matteo Corti  <matteo@corti.li>
+
         * check_ssl_cert (extract_cert_attribute): Read Subject Alternative
         Names with awk instead of grep -A for Solaris compatibility.
         Prefer GNU date on Solaris and verify BSD date parsing before

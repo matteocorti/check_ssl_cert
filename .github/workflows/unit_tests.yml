@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [FreeBSD, OpenBSD, NetBSD, Solaris, RockyLinux, openSUSE]
+        os: [FreeBSD, OpenBSD, NetBSD, Solaris, Rocky Linux, openSUSE]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -135,7 +135,7 @@ jobs:
             /bin/sh ci-unit.sh
 
       - name: Test on Rocky Linux
-        if: matrix.os == 'RockyLinux'
+        if: matrix.os == 'Rocky Linux'
         run: |
           docker run --rm -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
             dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng findutils diffutils man-db
@@ -154,7 +154,7 @@ jobs:
   linux:
     # The host should always be linux
     runs-on: ubuntu-latest
-    name: Running unit tests on ${{ matrix.distro }}
+    name: Running unit tests on ${{ matrix.display_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -166,16 +166,19 @@ jobs:
         include:
 
           - distro: 'debian'
+            display_name: Debian
             pre: >-
               apt-get update &&
               DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc bash-completion iproute2 default-jre
 
           - distro: 'ubuntu'
+            display_name: Ubuntu
             pre: >-
               apt-get update &&
               DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc net-tools bash-completion default-jre
 
           - distro: 'alpine'
+            display_name: Alpine
             pre: >-
               apk update &&
               apk upgrade &&
@@ -184,6 +187,7 @@ jobs:
 
 
           - distro: 'fedora'
+            display_name: Fedora
             pre: >-
               dnf upgrade -y &&
               dnf install -y hostname &&
@@ -194,7 +198,7 @@ jobs:
       - name: Git clone repository
         uses: actions/checkout@v7
 
-      - name: Run the unit tests on ${{ matrix.distro }}
+      - name: Run the unit tests on ${{ matrix.display_name }}
         env:
           PRE: ${{ matrix.pre }}
         run: |
@@ -212,7 +216,7 @@ jobs:
   rpm:
     # The host should always be linux
     runs-on: ubuntu-latest
-    name: Running RPM tests on ${{ matrix.distro }}
+    name: Running RPM tests on ${{ matrix.display_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -220,6 +224,7 @@ jobs:
           - 'fedora'
         include:
           - distro: 'fedora'
+            display_name: Fedora
             pre: >-
               dnf install -y hostname &&
               dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git bash-completion
@@ -228,7 +233,7 @@ jobs:
       - name: Git clone repository
         uses: actions/checkout@v7
 
-      - name: Build the RPM on ${{ matrix.distro }}
+      - name: Build the RPM on ${{ matrix.display_name }}
         env:
           PRE: ${{ matrix.pre }}
         run: |
@@ -241,7 +246,7 @@ jobs:
   rpm-nocompletion:
     # The host should always be linux
     runs-on: ubuntu-latest
-    name: Running RPM tests without bash completion on ${{ matrix.distro }}
+    name: Running RPM tests without bash completion on ${{ matrix.display_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -249,6 +254,7 @@ jobs:
           - 'fedora'
         include:
           - distro: 'fedora'
+            display_name: Fedora
             pre: >-
               dnf install -y hostname &&
               dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git
@@ -257,7 +263,7 @@ jobs:
       - name: Git clone repository
         uses: actions/checkout@v7
 
-      - name: Build the RPM on ${{ matrix.distro }}
+      - name: Build the RPM on ${{ matrix.display_name }}
         env:
           PRE: ${{ matrix.pre }}
         run: |
