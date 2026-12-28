@@ -808,6 +808,13 @@ testRSASignatureAlgorithms() {
 
     # --rsa must pass the signature algorithm list to OpenSSL without literal quotes
 
+    if ! "${OPENSSL}" s_client -help 2>&1 | grep -q -- -sigalgs; then
+        OUTPUT=$("${SCRIPT}" -H localhost -m localhost --assume-online --no-proxy --rsa --do-not-resolve 2>&1)
+        assertEquals "unsupported --rsa must return UNKNOWN" "${NAGIOS_UNKNOWN}" "$?"
+        assertContains "missing signature algorithm support" "${OUTPUT}" "does not support the -sigalgs option"
+        return
+    fi
+
     create_temporary_test_file
     KEY=${TEMPFILE}
     create_temporary_test_file
@@ -830,8 +837,16 @@ testRSASignatureAlgorithms() {
 startTestServer() {
     create_temporary_test_file
     TEST_SERVER_LOG=${TEMPFILE}
-    # Ask the OS to assign a port. OpenSSL reports it once the socket is listening.
-    "${OPENSSL}" s_server -accept 127.0.0.1:0 -cert "${CERT}" -key "${KEY}" -www >"${TEST_SERVER_LOG}" 2>&1 &
+    # LibreSSL s_server accepts only a port, not a loopback address and port.
+    if "${OPENSSL}" version | grep -q '^LibreSSL'; then
+        if [ -z "${PYTHON3}" ]; then
+            fail "Python 3 is required for the LibreSSL loopback test server"
+            return 1
+        fi
+        "${PYTHON3}" ./tls_server.py "${CERT}" "${KEY}" >"${TEST_SERVER_LOG}" 2>&1 &
+    else
+        "${OPENSSL}" s_server -accept 127.0.0.1:0 -cert "${CERT}" -key "${KEY}" -www >"${TEST_SERVER_LOG}" 2>&1 &
+    fi
     TEST_SERVER_PID=$!
     TEST_SERVER_PORT=""
     ATTEMPTS=0
@@ -980,7 +995,7 @@ echo '|_  least strength: A'
 EOF
     chmod +x "${FAKE_NMAP}"
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H 2001:1234::1 -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --nmap-with-proxy --nmap-bin "${FAKE_NMAP}" --check-ciphers A --require-no-tls1
+    ${SCRIPT} ${TEST_DEBUG} -H 2001:1234::1 -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --nmap-with-proxy --nmap-bin "${FAKE_NMAP}" --check-ciphers A --require-no-tls1
     assertEquals 'IPv6 cipher and protocol checks' "${NAGIOS_OK}" "$?"
     assertEquals 'both scans must use the unbracketed address' 2 "$(grep -c ' 2001:1234::1' "${NMAP_ARGS_FILE}")"
     unset NMAP_ARGS_FILE
@@ -992,7 +1007,7 @@ testRequireNoTlsWithoutNmap() {
     # silently succeed. --assume-online disables nmap deterministically,
     # independently of whether nmap is installed on the test system.
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --assume-online --do-not-resolve -H corti.li -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --require-no-tls1 2>&1)
     EXIT_CODE=$?
     assertEquals "--require-no-tls1 without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
     assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
@@ -1005,7 +1020,7 @@ testCheckCiphersWithoutNmap() {
     # --nmap-with-proxy a configured proxy gives a different error.
     for OPTION in '--check-ciphers A' '--check-ciphers-warnings'; do
         # shellcheck disable=SC2086
-        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct ${OPTION} 2>&1)
+        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct ${OPTION} 2>&1)
         EXIT_CODE=$?
         assertEquals "${OPTION} without nmap must not succeed" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
         assertContains "error message must mention nmap" "${OUTPUT}" "require nmap"
@@ -1024,7 +1039,7 @@ EOF_CURL
     chmod +x "${LABS_CURL}"
     for OPTION in --all-local --all; do
         # shellcheck disable=SC2086
-        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} -v --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --ignore-http-headers --curl-bin "${LABS_CURL}" "${OPTION}" 2>&1)
+        OUTPUT=$(${SCRIPT} ${TEST_DEBUG} -v --nmap-with-proxy --assume-online --do-not-resolve -H corti.li -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct --ignore-http-headers --curl-bin "${LABS_CURL}" "${OPTION}" 2>&1)
         EXIT_CODE=$?
         assertEquals "${OPTION} without nmap: ${OUTPUT}" "${NAGIOS_OK}" "${EXIT_CODE}"
         assertContains "${OPTION} must reach the cipher check" "${OUTPUT}" "nmap disabled: cannot check ciphers"
@@ -1434,7 +1449,7 @@ testMaximumValidityIgnored() {
 
 testChainOK() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-maximum-validity
+    ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --rootcert-file cabundle.crt --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-maximum-validity
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }

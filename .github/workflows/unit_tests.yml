@@ -21,40 +21,6 @@ permissions:
 
 jobs:
 
-  ##############################################################################
-  # macOS
-
-  macos:
-    name: Running unit tests on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - macos-26-intel
-    runs-on: ${{ matrix.os }}
-    steps:
-
-      - name: Git clone repository
-        uses: actions/checkout@v7
-
-      - name: Install shellcheck
-        run: brew install shellcheck shunit2 bash-completion nmap
-
-      - name: install cpanm and Date::Parse
-        uses: perl-actions/install-with-cpanm@stable
-        with:
-          install: Date::Parse
-
-      - name: Run the unit tests
-        run:  |
-          uname -a \
-          && make unit_tests \
-          && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
-          && make dist \
-          && sudo make install_bash_completion && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
-          && if command -v shellcheck > /dev/null 2>&1  ; then shellcheck ./check_ssl_cert test/*.sh ; fi
-
-
   portability:
     name: Running unit tests on ${{ matrix.os }}
     runs-on: ubuntu-latest
@@ -98,6 +64,10 @@ jobs:
           SHUNIT_COLOR=none ./unit_tests.sh >"$log" 2>&1 || status=$?
           cat "$log"
           [ "$status" -eq 0 ] || exit "$status"
+          # Some shells return zero even when shUnit2 reports failures.
+          if grep -q '^FAILED (failures=' "$log"; then
+            exit 1
+          fi
           if ! grep -E '^Ran [1-9][0-9]* tests?[.]$' "$log" >/dev/null; then
             echo "shUnit2 did not report a positive test count" >&2
             exit 1
@@ -129,7 +99,7 @@ jobs:
         if: matrix.os == 'DragonFly BSD'
         uses: vmactions/dragonflybsd-vm@84881684c8771163f1dd37820a358aa3cd8bc2f2 # v1.3.5
         with:
-          prepare: pkg install -y curl nmap p5-TimeDate bind-tools ca_root_nss
+          prepare: pkg install -y python3 curl nmap p5-TimeDate bind-tools ca_root_nss
           run: /bin/sh ci-unit.sh
 
       - name: Test on Solaris 11.4
@@ -174,6 +144,19 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src archlinux:base /bin/sh -ec '
             pacman -Syu --needed --noconfirm curl nmap perl perl-timedate openssl bind bc file inetutils procps-ng findutils diffutils gawk man-db
             /bin/sh ci-unit.sh'
+
+  macos:
+    name: Running unit tests on macos-26-intel
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *fetch-shunit
+      - *prepare-unit
+      - name: Run unit tests with macOS system tools
+        run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh ci-unit.sh
 
   # Vary one component at a time. Shell jobs use Ubuntu's OpenSSL and
   # TLS jobs keep /bin/sh. Each job has its own checkout.

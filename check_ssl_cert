@@ -5568,15 +5568,6 @@ run_check() {
         # enable ciphers warnings
         CHECK_CIPHERS_WARNINGS=1
 
-        if "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -- '-no_ssl2'; then
-            debuglog "s_client supports -no_ssl2: disabling"
-            # disable SSL 2.0 and SSL 3.0
-            SSL_VERSION_DISABLED="${SSL_VERSION_DISABLED} -no_ssl2 -no_ssl3"
-        else
-            # disable SSL 3.0 (SSL 2.0 is not supported anymore)
-            SSL_VERSION_DISABLED="${SSL_VERSION_DISABLED} -no_ssl3"
-        fi
-
         # we check HTTP headers only with HTTP/HTTPS
         if [ -z "${IGNORE_HTTP_HEADERS}" ]; then
             if [ -z "${PROTOCOL}" ] || [ "${PROTOCOL}" = 'http' ] || [ "${PROTOCOL}" = 'https' ] || [ "${PROTOCOL}" = 'h2' ]; then
@@ -5656,6 +5647,16 @@ run_check() {
     fi
     check_required_prog "${OPENSSL}"
     OPENSSL=${PROG}
+
+    # Presets only add switches supported by the selected TLS client.
+    # Explicit --no-ssl2 and --no-ssl3 requests are still validated below.
+    if [ -n "${ALL_LOCAL}" ] || [ -n "${ALL}" ]; then
+        for ssl_option in -no_ssl2 -no_ssl3; do
+            if check_s_client_option "${ssl_option}"; then
+                SSL_VERSION_DISABLED="${SSL_VERSION_DISABLED} ${ssl_option}"
+            fi
+        done
+    fi
 
     if [ -n "${QUIC}" ]; then
 
