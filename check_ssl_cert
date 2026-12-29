@@ -6754,24 +6754,23 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             fi
         fi
 
-        # check if IPv6 is available locally
-        if command -v ip >/dev/null; then
-            ip addr | "${GREP_BIN}" -F -q inet6
-            IPV6_INTERFACE=$?
-        elif command -v ifconfig >/dev/null; then
-            ifconfig -a | "${GREP_BIN}" -F -q inet6
-            IPV6_INTERFACE=$?
-        else
-            unknown "cannot determine if a network interface has IPv6 configured"
-        fi
-
-        if [ -n "${INETPROTO}" ] && [ "${INETPROTO}" -eq "-6" ] && [ "${IPV6_INTERFACE}" -ne 0 ]; then
-            unknown "cannot connect using IPv6 as no local interface has IPv6 configured"
-        fi
-
         # nmap does not have a -4 switch
         NMAP_INETPROTO=''
-        if [ -n "${INETPROTO}" ] && [ "${INETPROTO}" = '-6' ]; then
+        if [ "${INETPROTO}" = '-6' ]; then
+            if command -v ip >/dev/null; then
+                ip addr | "${GREP_BIN}" -F -q inet6
+                IPV6_INTERFACE=$?
+            elif command -v ifconfig >/dev/null; then
+                ifconfig -a | "${GREP_BIN}" -F -q inet6
+                IPV6_INTERFACE=$?
+            else
+                unknown "cannot determine if a network interface has IPv6 configured"
+            fi
+
+            if [ "${IPV6_INTERFACE}" -ne 0 ]; then
+                unknown "cannot connect using IPv6 as no local interface has IPv6 configured"
+            fi
+
             NMAP_INETPROTO='-6'
         fi
 
@@ -6806,29 +6805,28 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
         # a lot of DNS servers have no support for DNSSEC: we use Google's public DNS
         debuglog "Checking DNSSEC with ${DIG_BIN} +dnssec ${HOST} @8.8.8.8"
-        DIG_OUTPUT=$(${DIG_BIN} +dnssec "${HOST}" @8.8.8.8)
+        # Strip NULs before command substitution. Solaris grep lacks -a.
+        DIG_OUTPUT=$(${DIG_BIN} +dnssec "${HOST}" @8.8.8.8 | LC_ALL=C tr -d '\000')
 
         if [ "${DEBUG}" -gt 0 ]; then
             echo "${DIG_OUTPUT}" | sed 's/^/[DBG]     /' 1>&2
         fi
 
-        # The output of dig on Ubuntu is sometimes interpreted as binary: we are using grep -a
-
         DNSSEC_ERROR=
         # check for the presence of the Authenticated Data (ad) flag in the header
-        if ! echo "${DIG_OUTPUT}" | "${GREP_BIN}" -a ';; flags:' | "${GREP_BIN}" -a -q 'ad[; ]'; then
+        if ! printf '%s\n' "${DIG_OUTPUT}" | "${GREP_BIN}" ';; flags:' | "${GREP_BIN}" -q 'ad[; ]'; then
             prepend_critical_message "DNSSEC: the Authenticated Data (ad) flag is not present"
             DNSSEC_ERROR=1
         fi
 
         # check the DNSSEC OK (do) flag indicating the recursive server is DNSSEC-aware
-        if ! echo "${DIG_OUTPUT}" | "${GREP_BIN}" -a ', flags:' | "${GREP_BIN}" -a -q 'do[; ]'; then
+        if ! printf '%s\n' "${DIG_OUTPUT}" | "${GREP_BIN}" ', flags:' | "${GREP_BIN}" -q 'do[; ]'; then
             prepend_critical_message "DNSSEC: the DNSSEC OK (do) flag indicating the recursive server is DNSSEC-aware is not present"
             DNSSEC_ERROR=1
         fi
 
         # check for the presence of an additional resource record of type RRSIG, with the same name as the A record.
-        if ! echo "${DIG_OUTPUT}" | "${GREP_BIN}" -a -q 'RRSIG'; then
+        if ! printf '%s\n' "${DIG_OUTPUT}" | "${GREP_BIN}" -q 'RRSIG'; then
             prepend_critical_message "DNSSEC: the RRSIG resource record is not present"
             DNSSEC_ERROR=1
         fi

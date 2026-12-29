@@ -1,6 +1,8 @@
 # News
 
 * Unreleased
+  * Fixed DNSSEC checks on Solaris and updated integration test dependencies on macOS, OpenBSD, Solaris and OmniOS.
+  * Fixed IPv4 checks on minimal systems without `ip` or `ifconfig`.
   * Integration tests without a proxy now cover the same systems, shells and TLS libraries as the unit tests.
   * Proxy unit tests now cover the same systems, shells and TLS libraries as the regular unit tests.
 

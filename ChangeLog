@@ -1,5 +1,19 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * test/integration_tests.sh (testSIPS): Verify the Microsoft SIPS
+        certificate using the test CA bundle across distributions.
+        * check_ssl_cert: Parse DNSSEC records without GNU grep -a.
+        * .github/workflows/unit_tests.yml, .github/run-tests.sh: Provide
+        Date::Parse on OpenBSD, Solaris and OmniOS. Use unprivileged Nmap
+        on Solaris and OmniOS.
+        * .github/actions/macos-tests/action.yml: Use OpenSSL 3 and Nmap
+        for direct integration tests on macOS.
+
+        * check_ssl_cert: Only probe local IPv6 interfaces for -6. Allow
+        -4 on minimal systems without ip or ifconfig.
+        * test/integration_tests.sh (testOrganizationOKUmlaut): Preserve
+        the UTF-8 organization name with yash in the C locale.
+
         * .github/workflows/integration_tests.yml, .github/workflows/unit_tests.yml:
         Run direct integration tests across the shared OS, shell and TLS
         matrices. Keep Fedora RPM builds specific to unit test workflows.

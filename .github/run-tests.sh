@@ -14,6 +14,18 @@ if [ "${2:-false}" = true ]; then
     }
     echo "Verified test proxy at $http_proxy"
 fi
+if [ "$suite" = ./integration_tests.sh ]; then
+    case "$(uname -s)" in
+        OpenBSD | SunOS)
+            export PERL5LIB="$PWD/ci-timedate/usr/share/perl5${PERL5LIB:+:$PERL5LIB}"
+            perl -MDate::Parse -e 1
+            ;;
+    esac
+    # SunOS guests cannot capture packets on net0.
+    if [ "$(uname -s)" = SunOS ]; then
+        export NMAP_UNPRIVILEGED=1
+    fi
+fi
 uname -a
 openssl version
 export LC_ALL=C SHUNIT2="$PWD/ci-shunit2/shunit2"

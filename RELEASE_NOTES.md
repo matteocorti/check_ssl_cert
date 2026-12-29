@@ -1,5 +1,13 @@
 ## Unreleased
 
+DNSSEC checks now work with Solaris grep. Direct macOS integration tests
+use OpenSSL 3 and Nmap. OpenBSD, Solaris and OmniOS integration tests
+load Date::Parse from the test workspace. Solaris and OmniOS use
+unprivileged Nmap scans.
+
+IPv4 checks with `-4` or `--inetproto 4` no longer require IPv6 interface
+detection. This fixes the UNKNOWN result on minimal Rocky Linux containers.
+
 Daily and manually triggered integration tests without a proxy now use the
 same 14 operating system targets, six shell configurations and four TLS
 builds as the unit tests. These tests depend on live external services.

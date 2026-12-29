@@ -21,13 +21,34 @@ runs:
       if: inputs.proxy == 'true'
       shell: bash
       run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh .github/start-proxy.sh
-    - name: Run tests with macOS system tools
+    - name: Prepare direct integration dependencies
+      if: inputs.suite == 'integration' && inputs.proxy != 'true'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: '1'
+        HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+      run: |
+        for formula in openssl@3 nmap; do
+          if ! brew list --versions "$formula" >/dev/null; then
+            brew install --force-bottle "$formula"
+          fi
+        done
+        mkdir -p "$RUNNER_TEMP/integration-bin"
+        ln -s "$(brew --prefix openssl@3)/bin/openssl" "$RUNNER_TEMP/integration-bin/openssl"
+        ln -s "$(brew --prefix nmap)/bin/nmap" "$RUNNER_TEMP/integration-bin/nmap"
+    - name: Run macOS tests
       shell: bash
       env:
         SUITE: ${{ inputs.suite }}
         USE_PROXY: ${{ inputs.proxy }}
       run: |
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+        if [[ "$SUITE" == integration && "$USE_PROXY" != true ]]; then
+          export PATH="$RUNNER_TEMP/integration-bin:$PATH"
+          nmap --version
+          openssl version | grep '^OpenSSL 3'
+        fi
         chmod +x ci-shunit2/shunit2
         /bin/sh .github/run-tests.sh "$SUITE" "$USE_PROXY"
     - name: Stop loopback proxy

@@ -1115,8 +1115,16 @@ testOrganizationOKUmlaut() {
         startSkipping
         echo "Skipping test: cannot connect to ${host}:443"
     fi
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H "${host}" -o 'Organisation und Informatik der Stadt Zürich (OIZ)' --ignore-exp
+    # yash cannot parse a literal UTF-8 umlaut in the Linux C locale.
+    # Decode it only for this check, keeping the script itself ASCII.
+    (
+        if [ -n "${YASH_VERSION:-}" ] && [ "$(uname -s)" = Linux ]; then
+            export LC_ALL=C.UTF-8
+        fi
+        organization=$(printf 'Organisation und Informatik der Stadt Z\303\274rich (OIZ)')
+        # shellcheck disable=SC2086
+        ${SCRIPT} ${TEST_DEBUG} -H "${host}" -o "${organization}" --ignore-exp
+    )
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1341,7 +1349,7 @@ testMQTTS() {
 
 testSIPS() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --host sip.pstnhub.microsoft.com --protocol sips --ignore-sct --ignore-ocsp --ignore-incomplete-chain
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host sip.pstnhub.microsoft.com --protocol sips --ignore-sct --ignore-ocsp --ignore-incomplete-chain
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }

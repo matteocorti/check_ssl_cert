@@ -610,6 +610,8 @@ connections. The non-proxy integration workflow runs daily at 07:42 UTC.
 To trigger it separately, use `gh workflow run integration_tests.yml --ref master`.
 It shares the unit suite's operating system, shell and TLS matrices and
 requires access to external services.
+On macOS, use Homebrew OpenSSL 3 and Nmap for direct integration tests
+(`brew install openssl@3 nmap` and `export PATH="$(brew --prefix openssl@3)/bin:$PATH"`).
 
 For local proxy unit tests, install Tinyproxy and run `make unit_tests_with_proxy`
 with port 8888 available on loopback.

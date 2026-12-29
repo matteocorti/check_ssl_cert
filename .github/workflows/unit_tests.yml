@@ -82,6 +82,15 @@ jobs:
         if: inputs.proxy
         run: /bin/sh .github/start-proxy.sh
 
+      # TimeDate is pure Perl. Stage it before VM Actions syncs the workspace.
+      - name: Provide Date::Parse for OpenBSD, Solaris and OmniOS
+        if: inputs.integration && (matrix.os == 'OpenBSD' || matrix.os == 'Solaris' || matrix.os == 'OmniOS')
+        run: |
+          sudo apt-get update
+          apt-get download libtimedate-perl
+          dpkg-deb -x libtimedate-perl_*.deb ci-timedate
+          test -f ci-timedate/usr/share/perl5/Date/Parse.pm
+
       - name: Test on FreeBSD
         if: matrix.os == 'FreeBSD'
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
@@ -93,7 +102,7 @@ jobs:
         if: matrix.os == 'OpenBSD'
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
-          prepare: pkg_add curl nmap p5-TimeDate
+          prepare: pkg_add curl nmap
           run: ${{ !inputs.proxy && format('/bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on NetBSD
