@@ -1,0 +1,90 @@
+name: Distribution and RPM checks
+
+on:
+  push:
+    branches: [development, master]
+    paths: &check-paths
+      - 'check_ssl_cert'
+      - 'check_ssl_cert.completion'
+      - 'check_ssl_cert.spec'
+      - 'check_ssl_cert_icinga2.conf'
+      - 'VERSION'
+      - 'GNUmakefile'
+      - 'Makefile'
+      - 'test/*.sh'
+      - 'utils/*.sh'
+      - '.github/*.sh'
+      - '.github/workflows/checks.yml'
+  pull_request:
+    paths: *check-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  lint:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: shellcheck check_ssl_cert check_ssl_cert.completion test/*.sh utils/*.sh .github/*.sh
+
+  distribution:
+    name: Build and validate the source distribution
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check both source archives
+        run: |
+          make dist
+          base="check_ssl_cert-$(cat VERSION)"
+          for archive in "$base.tar.gz" "$base.tar.bz2"; do
+            unpack=$(mktemp -d)
+            tar -xf "$archive" -C "$unpack"
+            diff -r "$base" "$unpack/$base"
+            test -x "$unpack/$base/check_ssl_cert"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm-source
+          path: check_ssl_cert-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  rpm:
+    needs: distribution
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Running RPM tests on Fedora
+            completion: bash-completion
+          - name: Running RPM tests without bash completion on Fedora
+            completion: ''
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm-source
+      - name: Build RPM from the verified source archive
+        env:
+          COMPLETION: ${{ matrix.completion }}
+        run: |
+          test -s "check_ssl_cert-$(cat VERSION).tar.gz"
+          docker run --rm -e COMPLETION -w /src -v "$PWD:/src" fedora:latest /bin/sh -ec '
+            dnf install -y hostname nmap curl sudo perl make bzip2 file openssl bind-utils rpm-build git ${COMPLETION:+"$COMPLETION"}
+            make -o dist rpm'

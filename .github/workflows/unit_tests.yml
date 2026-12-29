@@ -17,6 +17,7 @@ on:
       - 'test/cabundle.crt'
       - 'test/corti.li.pem'
       - '.github/run-tests.sh'
+      - '.github/build-tls.sh'
       - '.github/actions/macos-tests/**'
       - '.github/workflows/unit_tests.yml'
       - 'test/unit_tests.sh'
@@ -42,6 +43,11 @@ permissions:
 
 env:
   TEST_SUITE: ${{ inputs.integration && 'integration' || 'unit' }}
+
+# Only supersede runs for the same suite and branch or pull request.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
 
@@ -90,6 +96,13 @@ jobs:
           chmod +x ci-shunit2/shunit2
           cp .github/run-tests.sh ci-tests.sh
 
+      - &cache-proxy
+        name: Cache Tinyproxy binary
+        if: inputs.proxy
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/proxy-bin/tinyproxy
+          key: tinyproxy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/start-proxy.sh') }}
       - &start-proxy
         name: Start loopback proxy
         if: inputs.proxy
@@ -198,6 +211,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - *cache-proxy
       - uses: ./.github/actions/macos-tests
         with:
           suite: ${{ env.TEST_SUITE }}
@@ -255,33 +269,30 @@ jobs:
           test -x "${INTERPRETER%% *}"
           sed -i "1c#!$INTERPRETER" check_ssl_cert "test/${TEST_SUITE}_tests.sh"
           head -n 1 check_ssl_cert "test/${TEST_SUITE}_tests.sh"
-      - name: Build a verified TLS CLI in a private prefix
+      - name: Cache verified TLS installation
         if: matrix.archive
+        id: tls-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tls
+          key: tls-ubuntu24-${{ runner.arch }}-${{ matrix.sha256 }}-${{ hashFiles('.github/build-tls.sh') }}
+      - name: Build a verified TLS CLI in a private prefix
+        if: matrix.archive && steps.tls-cache.outputs.cache-hit != 'true'
         env:
           ARCHIVE: ${{ matrix.archive }}
           SHA256: ${{ matrix.sha256 }}
+        run: bash .github/build-tls.sh
+      - name: Activate TLS installation
+        if: matrix.archive
         run: |
           prefix="$RUNNER_TEMP/tls"
-          mkdir "$RUNNER_TEMP/source"
-          cd "$RUNNER_TEMP/source"
-          curl -fsSL --retry 3 "$ARCHIVE" -o tls.tar.gz
-          printf '%s  tls.tar.gz\n' "$SHA256" | sha256sum -c -
-          tar -xzf tls.tar.gz --strip-components=1
-          if [[ "$ARCHIVE" == */libressl-* ]]; then
-            ./configure --prefix="$prefix" --with-openssldir="$prefix/ssl" --disable-shared
-            make -j"$(nproc)"
-            make install
-          else
-            ./config --prefix="$prefix" --openssldir="$prefix/ssl" no-shared no-tests
-            make -j"$(nproc)"
-            make install_sw install_ssldirs
-          fi
           test -x "$prefix/bin/openssl"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           {
             echo "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
             echo "SSL_CERT_DIR=/etc/ssl/certs"
           } >> "$GITHUB_ENV"
+      - *cache-proxy
       - *start-proxy
       - name: Run ${{ env.TEST_SUITE }} tests
         env:
@@ -315,13 +326,13 @@ jobs:
             display_name: Debian
             pre: >-
               apt-get update &&
-              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc bash-completion iproute2 default-jre
+              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc bash-completion iproute2 default-jre
 
           - distro: 'ubuntu'
             display_name: Ubuntu
             pre: >-
               apt-get update &&
-              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap shellcheck curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc net-tools bash-completion default-jre
+              DEBIAN_FRONTEND=noninteractive apt-get -y install nmap curl sudo perl libtimedate-perl make bzip2 file openssl dnsutils shunit2 man bc net-tools bash-completion default-jre
 
           - distro: 'alpine'
             display_name: Alpine
@@ -329,7 +340,7 @@ jobs:
               apk update &&
               apk upgrade &&
               apk add -U bash &&
-              apk add nmap shellcheck curl sudo perl perl-timedate make wget bzip2 file openssl bind-tools git shunit2 mandoc bc bash-completion openjdk11
+              apk add nmap curl sudo perl perl-timedate make wget bzip2 file openssl bind-tools git shunit2 mandoc bc bash-completion openjdk11
 
 
           - distro: 'fedora'
@@ -337,7 +348,7 @@ jobs:
             pre: >-
               dnf upgrade -y &&
               dnf install -y hostname &&
-              dnf install -y nmap ShellCheck curl sudo perl perl-TimeDate make bzip2 file openssl bind-utils git shunit2 man bc net-tools bash-completion java-latest-openjdk
+              dnf install -y nmap curl sudo perl perl-TimeDate make bzip2 file openssl bind-utils git shunit2 man bc net-tools bash-completion java-latest-openjdk
 
     steps:
 
@@ -346,6 +357,7 @@ jobs:
 
       - *fetch-shunit
       - *prepare-tests
+      - *cache-proxy
       - *start-proxy
       - name: Run the ${{ env.TEST_SUITE }} tests on ${{ matrix.display_name }}
         env:
@@ -358,52 +370,6 @@ jobs:
               && uname -a \
               && /bin/sh ci-tests.sh "$TEST_SUITE" "$USE_PROXY" \
               && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
-              && make dist \
-              && sudo make install_bash_completion && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
-              && if command -v shellcheck > /dev/null 2>&1  ; then shellcheck ./check_ssl_cert test/*.sh ; fi'
+              && sudo make install_bash_completion && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert"'
 
       - *stop-proxy
-
-  rpm:
-    if: ${{ !inputs.integration }}
-    # The host should always be linux
-    runs-on: ubuntu-latest
-    name: Running RPM tests on Fedora
-    steps:
-
-      - name: Git clone repository
-        uses: actions/checkout@v7
-
-      - name: Build the RPM on Fedora
-        env:
-          PRE: >-
-            dnf install -y hostname &&
-            dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git bash-completion
-        run: |
-          printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" fedora:latest \
-              /bin/sh -c 'sh ./prep-cmd.sh \
-              && uname -a \
-              && make rpm'
-
-  rpm-nocompletion:
-    if: ${{ !inputs.integration }}
-    # The host should always be linux
-    runs-on: ubuntu-latest
-    name: Running RPM tests without bash completion on Fedora
-    steps:
-
-      - name: Git clone repository
-        uses: actions/checkout@v7
-
-      - name: Build the RPM on Fedora
-        env:
-          PRE: >-
-            dnf install -y hostname &&
-            dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git
-        run: |
-          printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" fedora:latest \
-              /bin/sh -c 'sh ./prep-cmd.sh \
-              && uname -a \
-              && make rpm'

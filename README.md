@@ -651,7 +651,22 @@ To run only the proxy unit test workflow on GitHub, use
 `gh workflow run unit_tests_with_proxy.yml --ref master`.
 It shares the regular unit test matrix across Linux, macOS, BSD, Solaris,
 OmniOS, shells and TLS libraries. Each test job checks access to Tinyproxy
-before starting. The two Fedora RPM jobs check packaging separately.
+before starting.
+
+### CI builds and caches
+
+On pushes and pull requests, a newer run supersedes an older run of the
+same workflow on the same ref. Manual and scheduled runs remain independent.
+The four test suites share cached OpenSSL and LibreSSL installations and
+Tinyproxy binaries. Changing a TLS archive checksum or the corresponding
+build script invalidates its cache. The macOS jobs cache the Intel Nmap
+download and verify its checksum before extraction.
+
+The **Distribution and RPM checks** workflow runs ShellCheck once and
+builds both source archives. It checks their contents and passes the same
+gzip archive to the Fedora builds with and without Bash completion.
+Run `gh workflow run checks.yml --ref master` to request these checks
+separately. The RPM publishing workflow is unchanged.
 
 To enable debugging output for the tests set the ```TEST_DEBUG``` environment variable to ```--debug```:
 

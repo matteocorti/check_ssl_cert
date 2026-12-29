@@ -21,6 +21,12 @@ runs:
       if: inputs.proxy == 'true'
       shell: bash
       run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh .github/start-proxy.sh
+    - name: Cache Intel Nmap download
+      if: inputs.suite == 'integration'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/nmap.dmg
+        key: nmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/actions/macos-tests/action.yml') }}
     - name: Prepare integration dependencies
       if: inputs.suite == 'integration'
       shell: bash
@@ -37,7 +43,9 @@ runs:
         # The Intel runner has no Nmap bottle. Extract the official package
         # locally without running its installer or changing system libraries.
         cd "$RUNNER_TEMP" || exit 1
-        curl -fsSL --retry 3 https://nmap.org/dist/nmap-7.993.dmg -o nmap.dmg
+        if [[ ! -f nmap.dmg ]]; then
+          curl -fsSL --retry 3 https://nmap.org/dist/nmap-7.993.dmg -o nmap.dmg
+        fi
         echo '960390c3150a913c78aad84ae2b6b7a796aa2a63e0d25a5b3128b6bf4420c24a  nmap.dmg' | shasum -a 256 -c -
         hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/nmap-disk" nmap.dmg
         trap 'hdiutil detach "$RUNNER_TEMP/nmap-disk"' EXIT

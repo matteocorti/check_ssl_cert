@@ -1,3 +1,16 @@
+2026-12-30  Matteo Corti  <matteo@corti.li>
+
+        * .github/workflows/checks.yml: Run ShellCheck and validate both
+        source archives once. Share one source archive between Fedora
+        RPM builds with and without Bash completion.
+        * .github/workflows/unit_tests.yml, .github/workflows/codespell.yml:
+        Cancel superseded push and pull request runs.
+        * .github/build-tls.sh, .github/start-proxy.sh,
+        .github/actions/macos-tests/action.yml: Cache TLS installations,
+        Tinyproxy binaries and the verified macOS Nmap download.
+        * .github/workflows/*tests*.yml: Track TLS build script changes.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document CI changes.
+
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert: Allow HTTP/3 header checks, probe the selected

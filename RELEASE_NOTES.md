@@ -1,5 +1,11 @@
 ## Unreleased
 
+The four test suites retain the same operating systems, shells and TLS
+versions. CI reuses compiled TLS tools, Tinyproxy and the macOS Nmap
+download. New pushes and pull request updates cancel superseded runs.
+A separate workflow runs ShellCheck and builds the distribution once for
+both Fedora RPM variants.
+
 HTTP/3 header checks now use `--http3-only` with the selected curl.
 If the installed curl or libcurl cannot use HTTP/3, the check returns
 UNKNOWN and identifies the missing capability. Use `--curl-bin` to select

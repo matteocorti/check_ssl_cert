@@ -6,6 +6,11 @@ on:
   push:
   pull_request:
 
+# Only supersede runs for the same suite and branch or pull request.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
 jobs:
   codespell:
     name: Check for spelling errors

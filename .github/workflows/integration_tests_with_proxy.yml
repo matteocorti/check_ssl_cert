@@ -17,6 +17,7 @@ on:
       - 'test/cabundle.crt'
       - 'test/corti.li.pem'
       - '.github/run-tests.sh'
+      - '.github/build-tls.sh'
       - '.github/actions/macos-tests/**'
       - '.github/workflows/unit_tests.yml'
       - 'test/integration_tests.sh'
