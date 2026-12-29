@@ -1042,12 +1042,12 @@ testHTTP3Options() {
     runHTTP3Check() (
         TEMPORARY_FILES=''
         # Called by require_s_client_option in main.
-        # shellcheck disable=SC2329
+        # shellcheck disable=SC2329,SC2317
         check_s_client_option() {
             [ "$1" = -quic ] && [ "${QUIC_AVAILABLE}" = yes ]
         }
         # Invoked indirectly by main.
-        # shellcheck disable=SC2329
+        # shellcheck disable=SC2329,SC2317
         check_endpoint() {
             echo "endpoint ${PROTOCOL} ${QUIC} ${PORT}"
             exit 0
@@ -1100,7 +1100,7 @@ EOF
     (
         TEMPORARY_FILES=''
         # Invoked indirectly by main.
-        # shellcheck disable=SC2329
+        # shellcheck disable=SC2329,SC2317
         check_endpoint() {
             check_legacy_client_option -servername || exit 1
             check_legacy_client_option -name || exit 1

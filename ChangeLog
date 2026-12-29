@@ -1,5 +1,9 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh (testOpenSSLCapabilityCache, testHTTP3Options):
+        Mark indirectly called test helpers to avoid false SC2317 warnings
+        with ShellCheck 0.10.
+
         * test/unit_tests.sh (testCheckendFailure): Initialize the client
         version as main does so LibreSSL can report expiry by exit status
         alone on macOS and DragonFly BSD.
