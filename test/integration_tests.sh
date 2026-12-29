@@ -722,8 +722,8 @@ testDANE211() {
     # dig is needed for DANE
     if command -v dig >/dev/null; then
 
-        # on github actions the dig command produces no output
-        if dig +short TLSA _25._tcp.hummus.csx.cam.ac.uk | grep -q -f 'hummus'; then
+        # Only run --dane 211 when the DNS response contains that TLSA type.
+        if dig +short TLSA _25._tcp.hummus.csx.cam.ac.uk | grep -Eq '^2[[:space:]]+1[[:space:]]+1[[:space:]]+[[:xdigit:]]'; then
 
             # check if a connection is possible
             if printf 'QUIT\\n' | "${OPENSSL}" s_client -connect hummus.csx.cam.ac.uk:25 -starttls smtp >/dev/null 2>&1; then
@@ -780,10 +780,10 @@ testCertificateWithEmptySubject() {
 
 # see #449
 assertConnectionFailure() {
-    # LibreSSL reports EOF without a peer certificate for Tinyproxy's 500.
+    # LibreSSL may see EOF or a broken pipe when Tinyproxy rejects CONNECT.
     case "${TLS_VERSION}" in
         LibreSSL*)
-            if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ] && printf '%s\n' "$1" | grep -q 'No certificate returned'; then
+            if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ] && printf '%s\n' "$1" | grep -Eq '(No certificate returned|SSL error: write:errno=32)[[:space:]]*$'; then
                 return 0
             fi
             ;;

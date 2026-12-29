@@ -1,5 +1,9 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * test/integration_tests.sh (assertConnectionFailure, testDANE211):
+        Recognize LibreSSL's broken pipe diagnostic for rejected proxy
+        connections and check DNS replies for TLSA 2 1 1 records.
+
         * check_ssl_cert (extract_cert_attribute): Read the organization
         from a multiline subject, including UTF-8 names on LibreSSL.
         * test/integration_tests.sh: Handle LibreSSL proxy diagnostics,
