@@ -1,5 +1,11 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (check_ocsp_retry): Evaluate the fallback OCSP
+        result and report the status instead of the verification banner.
+        * test/unit_tests.sh: Cover OCSP retry results.
+        * test/integration_tests.sh (testOrganizationOK): Use a local
+        certificate to avoid dependence on a live OCSP responder.
+
         * VERSION, check_ssl_cert, check_ssl_cert.1, check_ssl_cert.spec,
         CITATION.cff, NEWS.md, RELEASE_NOTES.md: Prepare release 2.111.1.
         * check_ssl_cert (check_endpoint): Skip nmap address lookups

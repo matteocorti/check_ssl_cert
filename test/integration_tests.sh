@@ -1095,13 +1095,13 @@ testOrganizationFail() {
 }
 
 testOrganizationOK() {
-    host=microsoft.com
-    if command -v nmap >/dev/null && ! nmap --unprivileged -Pn -p 443 "${host}" | grep -q '^443.*open'; then
-        startSkipping
-        echo "Skipping test: cannot connect to ${host}:443"
-    fi
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${TRANSPORT_OPTIONS} -H "${host}" -o 'Microsoft Corporation' --ignore-exp
+    (
+        TEMPORARY_FILES=
+        trap remove_temporary_test_files EXIT
+        createSelfSignedCertificate 30 'Test Corporation' >/dev/null
+        # shellcheck disable=SC2086
+        ${SCRIPT} ${TEST_DEBUG} -f "${CERTIFICATE}" --selfsigned --allow-empty-san --ignore-sig-alg -o 'Test Corporation'
+    )
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }

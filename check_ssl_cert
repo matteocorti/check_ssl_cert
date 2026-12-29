@@ -2569,6 +2569,28 @@ check_crl() {
 
 }
 
+# Evaluate the fallback request separately. A verified response may still
+# report an unknown or revoked certificate.
+check_ocsp_retry() {
+    debuglog "$2"
+    if printf '%s\n' "$2" | grep -Fiq 'revoked'; then
+        prepend_critical_message "certificate element ${el_number} is revoked (OCSP)"
+        return
+    fi
+    if [ "$1" -eq 0 ] && printf '%s\n' "$2" | grep -Fxq 'Response verify OK' &&
+        printf '%s\n' "$2" | grep -Fxq "${CERT_ELEMENT}: good" &&
+        ! printf '%s\n' "$2" | grep -Eiq 'warning|error|invalid|expired|verify failure'; then
+        return 0
+    fi
+    OCSP_ERROR_MESSAGE=$(printf '%s\n' "$2" | awk 'NF && $0 != "Response verify OK" {print; exit}')
+    OCSP_ERROR_MESSAGE=${OCSP_ERROR_MESSAGE:-No conclusive OCSP status}
+    if [ -z "${OCSP_IGNORE_ERRORS}" ]; then
+        prepend_critical_message "OCSP error (${OCSP_ERROR_MESSAGE})"
+    else
+        debuglog "Ignoring OCSP error (${OCSP_ERROR_MESSAGE})"
+    fi
+}
+
 ################################################################################
 # Checks cert revocation via OCSP
 # Params
@@ -2746,13 +2768,7 @@ check_ocsp() {
 
                         fi
 
-                        debuglog "${OCSP_RESP}"
-                        OCSP_ERROR_MESSAGE=$(echo "${OCSP_RESP}" | head -n 1)
-                        if [ -z "${OCSP_IGNORE_ERRORS}" ]; then
-                            prepend_critical_message "OCSP error (${OCSP_ERROR_MESSAGE})"
-                        else
-                            debuglog "Ignoring OCSP error (${OCSP_ERROR_MESSAGE})"
-                        fi
+                        check_ocsp_retry "$?" "${OCSP_RESP}"
 
                     fi
 

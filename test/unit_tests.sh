@@ -1630,6 +1630,38 @@ testCheckendFailure() (
 )
 
 # shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testOCSPRetry() (
+    CERT_ELEMENT=leaf.pem
+    el_number=1
+    OCSP_IGNORE_ERRORS=''
+    debuglog() { :; }
+    prepend_critical_message() { verdict=$1; }
+    verified='Response verify OK'
+    good="${verified}
+leaf.pem: good"
+    verdict=''
+    check_ocsp_retry 0 "${good}"
+    assertEquals 'verified good retry' '' "${verdict}" || exit 1
+    check_ocsp_retry 0 "${verified}
+leaf.pem: unknown"
+    assertContains 'show actual certificate status' "${verdict}" 'leaf.pem: unknown' || exit 1
+    for response in "${verified}" "leaf.pem: good" "${good}
+WARNING: Status times invalid."; do
+        verdict=''
+        check_ocsp_retry 0 "${response}"
+        assertContains 'inconclusive retry' "${verdict}" 'OCSP error' || exit 1
+    done
+    verdict=''
+    check_ocsp_retry 1 "${good}"
+    assertContains 'failed command' "${verdict}" 'OCSP error' || exit 1
+    OCSP_IGNORE_ERRORS=1
+    verdict=''
+    check_ocsp_retry 0 "${verified}
+leaf.pem: revoked"
+    assertContains 'revocation cannot be ignored' "${verdict}" 'is revoked' || exit 1
+)
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
 testDirectOCSPFreshness() (
     hours_until() {
         now=200000
