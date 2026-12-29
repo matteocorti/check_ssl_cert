@@ -537,7 +537,7 @@ usage() {
     echo "                                   option"
     echo "      --python-bin path            Path of the python binary to be used"
     # Delimiter at 78 chars ############################################################
-    echo "      --quic                       Use QUIC"
+    echo "      --quic                       Use HTTP/3 over QUIC (like --protocol h3)"
     echo "   -q,--quiet                      Do not produce any output"
     # Delimiter at 78 chars ############################################################
     echo "   -r,--rootcert path              Root certificate or directory to be used"
@@ -5750,17 +5750,15 @@ run_check() {
         done
     fi
 
-    if [ -n "${QUIC}" ]; then
-
-        require_s_client_option '-quic'
-
-        # QUIC requires HTTP/2
+    # HTTP/3 always uses QUIC. Keep --quic as a shorthand for --protocol h3.
+    if [ "${PROTOCOL}" = 'h3' ] || [ -n "${QUIC}" ]; then
         if [ -n "${PROTOCOL}" ] && [ "${PROTOCOL}" != 'h3' ]; then
-            critical 'QUIC only works with HTTP/2'
-        else
-            verboselog '--quic specified enabling HTTP/3'
-            PROTOCOL='h3'
+            critical '--quic requires --protocol h3 when a protocol is specified'
         fi
+        require_s_client_option '-quic'
+        QUIC='-quic'
+        PROTOCOL='h3'
+        verboselog 'Using HTTP/3 over QUIC'
 
         # check if curl supports HTTP/3
         if curl --help all | grep -q -- --http3; then

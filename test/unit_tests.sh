@@ -995,6 +995,36 @@ checkIPMatch() {
 }
 
 # shellcheck disable=SC2034,SC2329,SC2317
+testHTTP3Options() {
+    runHTTP3Check() (
+        TEMPORARY_FILES=''
+        check_s_client_option() {
+            [ "$1" = -quic ] && [ "${QUIC_AVAILABLE}" = yes ]
+        }
+        # Invoked indirectly by main.
+        # shellcheck disable=SC2329
+        check_endpoint() {
+            echo "endpoint ${PROTOCOL} ${QUIC} ${PORT}"
+            exit 0
+        }
+        main --no-proxy --assume-online --do-not-resolve -H test.example "$@"
+    )
+
+    QUIC_AVAILABLE=yes
+    assertEquals "h3 enables QUIC" "endpoint h3 -quic 443" "$(runHTTP3Check --protocol h3)"
+    assertEquals "QUIC selects h3" "endpoint h3 -quic 443" "$(runHTTP3Check --quic)"
+    assertEquals "explicit h3 and QUIC" "endpoint h3 -quic 443" "$(runHTTP3Check --quic -P h3)"
+    assertEquals "h2 uses TCP" "endpoint h2  443" "$(runHTTP3Check -P h2)"
+    QUIC_AVAILABLE=no
+    output=$(runHTTP3Check --protocol h3)
+    assertEquals "missing local QUIC support" "${NAGIOS_UNKNOWN}" "$?"
+    assertContains "QUIC capability diagnostic" "${output}" "s_client does not support the -quic option"
+    output=$(runHTTP3Check --protocol h2 --quic)
+    assertEquals "conflicting protocol" "${NAGIOS_CRITICAL}" "$?"
+    assertContains "HTTP/3 diagnostic" "${output}" "--quic requires --protocol h3"
+    unset QUIC_AVAILABLE
+}
+
 testOpenSSLCapabilityCache() {
     create_temporary_test_file
     probe_client=${TEMPFILE}
@@ -1024,6 +1054,8 @@ EOF
     chmod +x "${probe_client}" "${probe_resolver}"
     (
         TEMPORARY_FILES=''
+        # Invoked indirectly by main.
+        # shellcheck disable=SC2329
         check_endpoint() {
             check_legacy_client_option -servername || exit 1
             check_legacy_client_option -name || exit 1
@@ -1069,6 +1101,8 @@ DIG
 
     runAddressCheck() (
         TEMPORARY_FILES=""
+        # Invoked indirectly by main.
+        # shellcheck disable=SC2329
         check_endpoint() {
             echo "${HOST} via ${RESOLVE}"
             case "${RESOLVE}" in

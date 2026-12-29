@@ -1,5 +1,10 @@
 ## Unreleased
 
+Selecting `--protocol h3` now enables QUIC automatically. The existing
+`--quic` shorthand still works. If the local OpenSSL client lacks QUIC,
+the check returns UNKNOWN before connecting. Combining `--quic` with
+another protocol now reports the HTTP/3 requirement (#600).
+
 When checking a QUIC endpoint, the plugin now lets curl negotiate the
 transport for OCSP issuer downloads independently. This prevents a failed
 issuer download when curl rejects the endpoint's `--http3` option (#599).

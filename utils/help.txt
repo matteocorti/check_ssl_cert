@@ -226,7 +226,7 @@
 --tls1_3;Force TLS version 1.3
 --user-agent string;User agent that shall be used for HTTPS
 --user-agent string;connections
---quic;Use QUIC
+--quic;Use HTTP/3 over QUIC (like --protocol h3)
 --warning-hours hours;Set the warning threshold in hours
 --warning-remaining-seconds seconds;Set the warning threshold in seconds
 --warning-chain value;Warning threshold for chain elements

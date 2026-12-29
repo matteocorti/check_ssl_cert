@@ -253,7 +253,7 @@ Options:
       --proxy proxy                Set http_proxy and the s_client -proxy
                                    option
       --python-bin path            Path of the python binary to be used
-      --quic                       Use QUIC
+      --quic                       Use HTTP/3 over QUIC (like --protocol h3)
    -q,--quiet                      Do not produce any output
    -r,--rootcert path              Root certificate or directory to be used
                                    for certificate validation

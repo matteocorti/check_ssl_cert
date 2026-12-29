@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Fixed `--protocol h3` to enable QUIC automatically and corrected the conflicting protocol message (#600).
   * Fixed OCSP issuer downloads when checking a QUIC endpoint (#599).
 
 * 2026-12-29 Version 2.111.1

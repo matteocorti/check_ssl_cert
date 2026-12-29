@@ -1,5 +1,12 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (main): Enable QUIC for --protocol h3 and correct
+        the conflicting protocol diagnostic (#600).
+        * test/unit_tests.sh (testHTTP3Options): Cover both option forms,
+        unsupported clients and HTTP/2 conflicts.
+        * README.md, check_ssl_cert.1, utils/help.txt, NEWS.md,
+        RELEASE_NOTES.md: Document HTTP/3 option behavior.
+
         * check_ssl_cert (fetch_issuer_cert): Keep the endpoint's HTTP/3
         option out of OCSP issuer downloads (#599).
         * test/unit_tests.sh (testMultipleOCSPIssuers): Cover QUIC with
