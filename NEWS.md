@@ -1,5 +1,7 @@
 # News
 
+* 2026-12-29 Version 2.111.1
+  * Avoid unnecessary DNS lookups when selecting the address family for nmap. This prevents DNS timeouts from delaying offline certificate checks with `--do-not-resolve`.
 * 2026-12-29 Version 2.111.0
   * Fixed a local file verification bypass. Incidental `CRL` text in PEM data or comments could cause the plugin to skip certificate verification, including `--security-level` checks.
   * Added `--ocsp-element N` and `--crl-element N` to limit direct OCSP and CRL checks independently without restricting other chain checks (#596).

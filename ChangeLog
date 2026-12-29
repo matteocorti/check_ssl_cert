@@ -1,5 +1,12 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * VERSION, check_ssl_cert, check_ssl_cert.1, check_ssl_cert.spec,
+        CITATION.cff, NEWS.md, RELEASE_NOTES.md: Prepare release 2.111.1.
+        * check_ssl_cert (check_endpoint): Skip nmap address lookups
+        when no scan is needed or the address family is already known.
+        * test/unit_tests.sh (testNoNmapDNSLookup): Check offline operation
+        with nmap disabled and with an unused nmap executable.
+
         * NEWS.md, RELEASE_NOTES.md, CITATION.cff, check_ssl_cert.spec:
         Finalize release 2.111.0 with the local verification fix and
         independent OCSP and CRL limits.

@@ -1065,6 +1065,24 @@ DIG
     assertEquals "successful address" 0 "$?"
 }
 
+testNoNmapDNSLookup() (
+    stub_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${stub_dir}/host" "${stub_dir}/called"; rmdir "${stub_dir}"' EXIT
+    cat >"${stub_dir}/host" <<'EOF'
+#!/bin/sh
+echo "$*" >>"${0%/*}/called"
+exit 1
+EOF
+    chmod +x "${stub_dir}/host"
+    set -- --do-not-resolve --nmap-with-proxy -H corti.li -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct
+    PATH="${stub_dir}:${PATH}" "${SCRIPT}" "$@" --assume-online
+    assertEquals 'offline certificate check' "${NAGIOS_OK}" "$?" || exit 1
+    assertFalse 'disabled nmap must not trigger DNS' "[ -f '${stub_dir}/called' ]" || exit 1
+    PATH="${stub_dir}:${PATH}" "${SCRIPT}" "$@" --nmap-bin "${stub_dir}/host"
+    assertEquals 'file check without scans' "${NAGIOS_OK}" "$?" || exit 1
+    assertFalse 'unused nmap must not trigger DNS' "[ -f '${stub_dir}/called' ]"
+)
+
 testIPv6Nmap() {
     create_temporary_test_file
     FAKE_NMAP=${TEMPFILE}

@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.111.0
+VERSION=2.111.1
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -6529,24 +6529,24 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         NMAP_HOST_ADDR=$(echo "${NMAP_HOST_ADDR}" | sed -e 's/^\[//' -e 's/\]$//')
     fi
 
-    if [ -z "${ETC_HOSTS}" ] && [ "${ETC_HOSTS}" != '-4' ]; then
-
-        # check if the host has an IPv6 address only (as nmap is not able to resolve without the -6 switch)
-        debuglog "Checking IPs: host ${HOST_ADDR}"
-        if echo "${HOST_ADDR}" | "${GREP_BIN}" -q '[a-z]' && ! host "${HOST_ADDR}" | "${GREP_BIN}" -F -q ' has address '; then
-            debuglog "the host does not have an IPv4 address. Trying nmap with -6 to force IPv6 for an IPv6-only host"
+    # Only probe the address family when nmap will use it. File checks
+    # skip the connection test but can still request protocol or cipher scans.
+    if [ -z "${DISABLE_NMAP}" ] && [ -z "${ETC_HOSTS}" ] && [ -z "${INETPROTO}" ] &&
+        { [ -z "${FILE}" ] || [ -n "${DISALLOWED_PROTOCOLS}${CHECK_CIPHERS}${CHECK_CIPHERS_WARNINGS}" ]; }; then
+        case "${NMAP_HOST_ADDR}" in
+        *:*)
             NMAP_INETPROTO='-6'
-        fi
-
-        if echo "${NMAP_HOST_ADDR}" | "${GREP_BIN}" -q ':'; then
-            debuglog "host specified as an IPv6 address: forcing IPv6 with nmap"
-            NMAP_INETPROTO='-6'
-        fi
-
-    else
-
-        debuglog "Hosts resolved to an IPv4 address with /etc/hosts"
-
+            ;;
+        *[a-z]*)
+            if ! host "${HOST_ADDR}" | "${GREP_BIN}" -F -q ' has address '; then
+                debuglog "No IPv4 address found: trying nmap with -6"
+                NMAP_INETPROTO='-6'
+            fi
+            ;;
+        *)
+            : # Keep nmap's default address family.
+            ;;
+        esac
     fi
 
     PERL="$(command -v perl 2>/dev/null)"
