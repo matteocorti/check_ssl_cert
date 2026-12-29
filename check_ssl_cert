@@ -1120,7 +1120,7 @@ EOF
 
     # the OPENSSL_VERSION can be set externally to be able to test
     if [ -z "${OPENSSL_VERSION}" ]; then
-        OPENSSL_VERSION=$(${OPENSSL} version)
+        OPENSSL_VERSION=${CLIENT_VERSION:-$("${OPENSSL}" version)}
     fi
     debuglog "openssl version: ${OPENSSL_VERSION}"
     case "${OPENSSL_VERSION}" in
@@ -1635,56 +1635,81 @@ check_numeric_argument() {
     fi
 }
 
-################################################################################
-# Exits with unknown if s_client does not support the given option
-#
-# Usage:
-#   require_s_client_option '-no_ssl2'
-#
+# Populate these in the calling shell, never on the left of a pipeline.
+# Some clients print usage on stderr and exit nonzero, or print nothing.
+reset_openssl_cache() {
+    unset CLIENT_HELP CLIENT_LEGACY_HELP X509_HELP VERIFY_HELP OCSP_HELP
+}
+
+load_client_help() {
+    if [ -z "${CLIENT_HELP+x}" ]; then
+        CLIENT_HELP=$("${OPENSSL}" s_client -help 2>&1) || :
+    fi
+}
+
+check_s_client_option() {
+    load_client_help
+    case "${CLIENT_HELP}" in
+    *"$1"*) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+# Only callers that historically supported pre-help clients use this fallback.
+check_legacy_client_option() {
+    if check_s_client_option "$1"; then
+        return 0
+    fi
+    if [ -z "${CLIENT_LEGACY_HELP+x}" ]; then
+        CLIENT_LEGACY_HELP=$("${OPENSSL}" s_client not_a_real_option 2>&1) || :
+    fi
+    case "${CLIENT_LEGACY_HELP}" in
+    *"$1"*) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
 require_s_client_option() {
-    debuglog "Checking if s_client supports the $1 option"
-    if ! "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -- "$1"; then
+    if ! check_s_client_option "$1"; then
         unknown "s_client does not support the $1 option"
     fi
 }
 
-################################################################################
-# Checks if s_client does not support the given option
-#
-# Usage:
-#   check_s_client_option '-no_ssl2'
-#
-check_s_client_option() {
-    debuglog "Checking if s_client supports the $1 option"
-    "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -- "$1"
-    return $?
+load_x509_help() {
+    if [ -z "${X509_HELP+x}" ]; then
+        X509_HELP=$("${OPENSSL}" x509 -help 2>&1) || :
+    fi
 }
 
-################################################################################
-# Exits with unknown if x509 does not support the given option
-#
-# Usage:
-#   require_x509_option '-no_ssl2'
-#
+check_x509_option() {
+    load_x509_help
+    printf '%s\n' "${X509_HELP}" | "${GREP_BIN}" -q -- "[[:blank:]]$1[[:blank:]]"
+}
+
 require_x509_option() {
-    debuglog "Checking if x509 supports the required $1 option"
-    if ! "${OPENSSL}" x509 -help 2>&1 | "${GREP_BIN}" -q -- "[[:blank:]]$1[[:blank:]]"; then
+    if ! check_x509_option "$1"; then
         unknown "x509 does not support the $1 option$2"
     fi
 }
 
-################################################################################
-# Exits with unknown if x509 does not support the given option
-# $1 option to be checked
-# returns 0 for true and 1 for false
-#
-# Usage:
-#   check_x509_option '-no_ssl2'
-#
-check_x509_option() {
-    debuglog "Checking if x509 supports the $1 option"
-    "${OPENSSL}" x509 -help 2>&1 | "${GREP_BIN}" -q -- "[[:blank:]]$1[[:blank:]]"
-    return $?
+load_verify_help() {
+    if [ -z "${VERIFY_HELP+x}" ]; then
+        VERIFY_HELP=$("${OPENSSL}" verify -help 2>&1) || :
+    fi
+}
+
+check_verify_option() {
+    load_verify_help
+    case "${VERIFY_HELP}" in
+    *"$1"*) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+load_ocsp_help() {
+    if [ -z "${OCSP_HELP+x}" ]; then
+        OCSP_HELP=$("${OPENSSL}" ocsp -help 2>&1) || :
+    fi
 }
 
 ################################################################################
@@ -2173,7 +2198,7 @@ fetch_issuer_cert() {
     ISSUER_CERT=
     issuer_downloaded=
     ISSUER_TIME_OPTION=
-    if "${OPENSSL}" verify -help 2>&1 | "${GREP_BIN}" -q -- '-no_check_time'; then
+    if check_verify_option '-no_check_time'; then
         ISSUER_TIME_OPTION=-no_check_time
     fi
 
@@ -2662,14 +2687,16 @@ check_ocsp() {
 
                 # ocsp -header is supported in OpenSSL versions from 1.0.0, but not documented until 1.1.0
                 # so we check if the major version is greater than 0
-                OPENSSL_VERSION_TMP="$(${OPENSSL} version | sed -e 's/OpenSSL \([0-9]\).*/\1/g')"
-                if "${OPENSSL}" version | "${GREP_BIN}" -q '^LibreSSL' || [ "${OPENSSL_VERSION_TMP}" -gt 0 ]; then
+                OPENSSL_VERSION_TMP=${CLIENT_VERSION#OpenSSL }
+                OPENSSL_VERSION_TMP=${OPENSSL_VERSION_TMP%%.*}
+                if [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] || [ "${OPENSSL_VERSION_TMP}" -gt 0 ]; then
 
                     debuglog "openssl ocsp supports the -header option"
 
                     # the -header option was first accepting key and value separated by space. The newer versions are using key=value
                     KEYVALUE=""
-                    if ${OPENSSL} ocsp -help 2>&1 | "${GREP_BIN}" -F header | "${GREP_BIN}" -F -q 'key=value'; then
+                    load_ocsp_help
+                    if printf '%s\n' "${OCSP_HELP}" | "${GREP_BIN}" -F header | "${GREP_BIN}" -F -q 'key=value'; then
                         debuglog "${OPENSSL} ocsp -header requires 'key=value'"
                         KEYVALUE=1
                     else
@@ -2840,7 +2867,7 @@ checkend() {
     *"Certificate will not expire"*) return 0 ;;
     '')
         # LibreSSL 3.3 reports expiration by exit status alone.
-        if [ "${checkend_status}" -eq 1 ] && "${OPENSSL}" version | "${GREP_BIN}" -q '^LibreSSL'; then
+        if [ "${checkend_status}" -eq 1 ] && [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ]; then
             return 1
         fi
         ;;
@@ -3481,7 +3508,7 @@ fetch_certificate() {
         if ! is_pem_crl "${CERT}"; then
 
             # File checks use verify, which does not receive s_client's cipher settings.
-            if [ -n "${VERIFY_LEVEL}" ] && ! "${OPENSSL}" verify -help 2>&1 | "${GREP_BIN}" -q -- '-auth_level'; then
+            if [ -n "${VERIFY_LEVEL}" ] && ! check_verify_option '-auth_level'; then
                 unknown "--security-level for certificate files requires openssl verify -auth_level"
             fi
 
@@ -3960,7 +3987,6 @@ parse_command_line_options() {
             if [ -n "${SSL_VERSION}" ]; then
                 unknown "--dtls: only one protocol can be specified at the same time (${SSL_VERSION} is already specified)"
             fi
-            require_s_client_option '-dtls'
             SSL_VERSION="-dtls"
             shift
             ;;
@@ -3968,7 +3994,6 @@ parse_command_line_options() {
             if [ -n "${SSL_VERSION}" ]; then
                 unknown "--dtls1: only one protocol can be specified at the same time (${SSL_VERSION} is already specified)"
             fi
-            require_s_client_option '-dtls1'
             SSL_VERSION="-dtls1"
             shift
             ;;
@@ -3976,7 +4001,6 @@ parse_command_line_options() {
             if [ -n "${SSL_VERSION}" ]; then
                 unknown "--dtls1_2: only one protocol can be specified at the same time (${SSL_VERSION} is already specified)"
             fi
-            require_s_client_option '-dtls1_2'
             SSL_VERSION="-dtls1_2"
             shift
             ;;
@@ -5172,7 +5196,27 @@ check_all_addresses() {
     done
 
     record_timing resolve-all "${lookup_start}"
-    for endpoint in ${all_addresses}; do
+    # Each endpoint runs in a subshell. Share probes across those shells.
+    # Only validated IP literals are split here.
+    # shellcheck disable=SC2086
+    set -- ${all_addresses}
+    if [ "$#" -gt 1 ]; then
+        load_client_help
+        load_x509_help
+        if [ -n "${OCSP}" ]; then
+            load_verify_help
+            if [ -z "${REQUIRE_OCSP}" ]; then
+                load_ocsp_help
+            fi
+        fi
+        # Prime the legacy usage text only if normal help lacks an option.
+        check_legacy_client_option -servername || :
+        check_legacy_client_option -name || :
+        if [ -n "${DANE}" ]; then
+            check_legacy_client_option -dane_tlsa_rrdata || :
+        fi
+    fi
+    for endpoint in "$@"; do
         address_count=$((address_count + 1))
         if [ "$(($(date +%s) - START_TIME))" -ge "${TIMEOUT}" ]; then
             endpoint_output="Timeout checking ${HOST}"
@@ -5693,6 +5737,8 @@ run_check() {
     fi
     check_required_prog "${OPENSSL}"
     OPENSSL=${PROG}
+    reset_openssl_cache
+    CLIENT_VERSION=$("${OPENSSL}" version) || :
 
     # Presets only add switches supported by the selected TLS client.
     # Explicit --no-ssl2 and --no-ssl3 requests are still validated below.
@@ -5791,7 +5837,7 @@ run_check() {
             CURL_PROXY_ARGUMENT="${HTTP_PROXY}"
         fi
 
-        if ${OPENSSL} s_client -help 2>&1 | "${GREP_BIN}" -F -q -- -proxy || ${OPENSSL} s_client not_a_real_option 2>&1 | "${GREP_BIN}" -F -q -- -proxy; then
+        if check_legacy_client_option -proxy; then
             SCLIENT_PROXY="-proxy"
             SCLIENT_PROXY_ARGUMENT="$(echo "${HTTP_PROXY}" | sed 's/.*:\/\///' | sed 's/\/$//')"
 
@@ -6419,7 +6465,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     # check if -sigalgs is available
     if [ -n "${RSA}" ] || [ -n "${ECDSA}" ]; then
-        if ! "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -F -- -sigalgs; then
+        if ! check_s_client_option -sigalgs; then
             unknown '--rsa or --ecdsa specified but OpenSSL does not support the -sigalgs option'
         fi
     fi
@@ -6675,17 +6721,17 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     SERVERNAME=
 
-    if ${OPENSSL} version | grep -q -F 'LibreSSL' && [ "${HOST_IS_IP}" -eq 1 ]; then
+    if [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] && [ "${HOST_IS_IP}" -eq 1 ]; then
 
         verboselog 'LibreSSL does not support IP addresses as "servername": disabling virtual server support'
 
-    elif ${OPENSSL} version | grep -q -F 'LibreSSL' && echo "${HOST_NAME}" | grep -q '^_'; then
+    elif [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] && echo "${HOST_NAME}" | grep -q '^_'; then
 
         verboselog 'LibreSSL does not support a "servername" value beginning with an underscore: disabling virtual server support'
 
     else
 
-        if ${OPENSSL} s_client -help 2>&1 | "${GREP_BIN}" -F -q -- -servername || ${OPENSSL} s_client not_a_real_option 2>&1 | "${GREP_BIN}" -F -q -- -servername; then
+        if check_legacy_client_option -servername; then
 
             if [ -n "${SNI}" ]; then
                 SERVERNAME="-servername ${SNI}"
@@ -6723,7 +6769,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     # Check if openssl s_client supports the -name option
     #
     S_CLIENT_NAME=
-    if ${OPENSSL} s_client -help 2>&1 | "${GREP_BIN}" -F -q -- -name || ${OPENSSL} s_client not_a_real_option 2>&1 | "${GREP_BIN}" -F -q -- -name; then
+    if check_legacy_client_option -name; then
 
         CURRENT_HOSTNAME=$(hostname)
         S_CLIENT_NAME="-name ${CURRENT_HOSTNAME}"
@@ -6739,7 +6785,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     ################################################################################
     # Check if openssl s_client supports the -xmpphost option
     #
-    if ${OPENSSL} s_client -help 2>&1 | "${GREP_BIN}" -F -q -- -xmpphost; then
+    if check_s_client_option -xmpphost; then
         XMPPHOST="-xmpphost ${XMPPHOST:-${HOST_NAME}}"
         debuglog "'${OPENSSL} s_client' supports '-xmpphost': using ${XMPPHOST}"
     else
@@ -6753,7 +6799,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     ################################################################################
     # check if openssl s_client supports the SSL TLS version
     if [ -n "${SSL_VERSION}" ]; then
-        if ! "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -- "${SSL_VERSION}"; then
+        if ! check_s_client_option "${SSL_VERSION}"; then
             unknown "OpenSSL does not support the ${SSL_VERSION} version"
         fi
     fi
@@ -6769,7 +6815,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         fi
 
         # Check if openssl s_client supports the -4 or -6 option
-        if ! "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -- "${INETPROTO}"; then
+        if ! check_s_client_option "${INETPROTO}"; then
             unknown "OpenSSL does not support the ${INETPROTO} option"
         fi
 
@@ -6947,7 +6993,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         DIG_BIN=${PROG}
 
         # check if OpenSSL supports -dane_tlsa_rrdata
-        if ${OPENSSL} s_client -help 2>&1 | "${GREP_BIN}" -F -q -- -dane_tlsa_rrdata || ${OPENSSL} s_client not_a_real_option 2>&1 | "${GREP_BIN}" -F -q -- -dane_tlsa_rrdata; then
+        if check_legacy_client_option -dane_tlsa_rrdata; then
             DIG_RESULT=$("${DIG_BIN}" +short TLSA "_${PORT}._tcp.${HOST_NAME}")
             debuglog "Checking DANE (${DANE})"
             debuglog "$(printf '%s\n' "${DIG_BIN} +short TLSA _${PORT}._tcp.${HOST_NAME} =")"
@@ -6992,14 +7038,14 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     # OpenSSL 3.0.0 gives an error for legacy renegotiation: ignore the error if --ignore-tls-renegotiation was specified
     if [ -n "${IGNORE_TLS_RENEGOTIATION}" ]; then
         debuglog "--ignore-tls-renegotiation specified: checking OpenSSL version and -legacy_renegotiation support"
-        if "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -F -- "-legacy_renegotiation"; then
+        if check_s_client_option "-legacy_renegotiation"; then
             debuglog "OpenSSL s_client supports the -legacy_renegotiation option"
             RENEGOTIATION="-legacy_renegotiation"
         fi
     fi
     if [ -n "${IGNORE_UNEXPECTED_EOF}" ]; then
         debuglog "--ignore-unexpected-eof specified: checking OpenSSL version and -ignore_unexpected_eof support"
-        if "${OPENSSL}" s_client -help 2>&1 | "${GREP_BIN}" -q -F -- "-ignore_unexpected_eof"; then
+        if check_s_client_option "-ignore_unexpected_eof"; then
             debuglog "OpenSSL s_client supports the -ignore_unexpected_eof option"
             IGNOREEOF="-ignore_unexpected_eof"
         fi

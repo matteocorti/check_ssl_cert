@@ -992,6 +992,55 @@ checkIPMatch() {
 }
 
 # shellcheck disable=SC2034,SC2329,SC2317
+testOpenSSLCapabilityCache() {
+    create_temporary_test_file
+    probe_client=${TEMPFILE}
+    create_temporary_test_file
+    probe_resolver=${TEMPFILE}
+    create_temporary_test_file
+    export PROBE_LOG="${TEMPFILE}"
+    cat >"${probe_client}" <<'EOF'
+#!/bin/sh
+echo "$1 $2" >>"${PROBE_LOG}"
+case "$1 $2" in
+'s_client -help') exit 1 ;;
+'s_client not_a_real_option') echo ' -servername -name ' >&2; exit 1 ;;
+'x509 -help') echo ' -ext value' >&2 ;;
+'verify -help') echo ' -auth_level value' ;;
+'ocsp -help') echo ' -header key=value' ;;
+'version ') echo 'LibreSSL 3.8.0' ;;
+*) exit 1 ;;
+esac
+EOF
+    cat >"${probe_resolver}" <<'EOF'
+#!/bin/sh
+echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 42'
+echo 'test.example. 60 IN A 192.0.2.1'
+echo 'test.example. 60 IN A 192.0.2.2'
+EOF
+    chmod +x "${probe_client}" "${probe_resolver}"
+    (
+        TEMPORARY_FILES=''
+        check_endpoint() {
+            check_legacy_client_option -servername || exit 1
+            check_legacy_client_option -name || exit 1
+            if check_s_client_option -ocsp_check_leaf; then exit 1; fi
+            check_x509_option -ext || exit 1
+            check_verify_option -auth_level || exit 1
+            load_ocsp_help
+            [ "${OCSP_HELP}" = ' -header key=value' ] || exit 1
+            echo "checked ${RESOLVE}"
+        }
+        OPENSSL="${probe_client}" main -4 --no-proxy --all-addresses -H test.example --dig-bin "${probe_resolver}"
+    )
+    assertEquals 'both endpoints support the requested options' 0 "$?"
+    for probe in 's_client -help' 's_client not_a_real_option' 'x509 -help' 'verify -help' 'ocsp -help' 'version '; do
+        assertEquals "one probe across both addresses: ${probe}" 1 "$(grep -Fxc "${probe}" "${PROBE_LOG}")"
+    done
+    unset PROBE_LOG
+}
+
+# shellcheck disable=SC2034,SC2329,SC2317
 testAllAddresses() {
     create_temporary_test_file
     resolver=${TEMPFILE}

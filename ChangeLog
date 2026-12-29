@@ -1,5 +1,11 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert: Cache OpenSSL version and command help for each
+        invocation. Share probes across addresses, including legacy usage
+        output. Validate DTLS after selecting the OpenSSL executable.
+        * test/unit_tests.sh (testOpenSSLCapabilityCache): Count probes
+        across two addresses with a simulated legacy client.
+
         * check_ssl_cert (check_ocsp_retry): Evaluate the fallback OCSP
         result and report the status instead of the verification banner.
         * test/unit_tests.sh: Cover OCSP retry results.
