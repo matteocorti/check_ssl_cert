@@ -1031,74 +1031,58 @@ testAcceptableClientCertCAMissing() {
 
 }
 
-testIgnoreConnectionStateOK() {
-    if [ -n "${http_proxy}" ] ||
-        [ -n "${https_proxy}" ] ||
-        [ -n "${HTTP_PROXY}" ] ||
-        [ -n "${HTTPS_PROXY}" ]; then
+checkConnectionState() {
+    if [ -n "${http_proxy}${https_proxy}${HTTP_PROXY}${HTTPS_PROXY}" ]; then
         echo 'Using a proxy: skipping tests'
-    else
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems "${NAGIOS_OK}"
-        EXIT_CODE=$?
-        assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
+        return 0
     fi
+
+    expected_status=$1
+    expected_message=$2
+    shift 2
+    if ! command -v nmap >/dev/null 2>&1; then
+        # OmniOS lacks Nmap. Simulate only the port check, not TLS.
+        create_temporary_test_file
+        cat >"${TEMPFILE}" <<'EOF'
+#!/bin/sh
+case " $* " in
+    *" -p 444 "*) echo '444/tcp closed' ;;
+    *" -p 443 "*) echo '443/tcp open https' ;;
+    *) exit 1 ;;
+esac
+EOF
+        chmod +x "${TEMPFILE}"
+        set -- "$@" --nmap-bin "${TEMPFILE}"
+    fi
+    OUTPUT=$("${SCRIPT}" "$@" 2>&1)
+    EXIT_CODE=$?
+    assertEquals "wrong exit code: ${OUTPUT}" "${expected_status}" "${EXIT_CODE}"
+    assertContains "unexpected connection result: ${OUTPUT}" "${OUTPUT}" "${expected_message}"
+}
+
+testIgnoreConnectionStateOK() {
+    # shellcheck disable=SC2086
+    checkConnectionState "${NAGIOS_OK}" "OK: Cannot connect" ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems "${NAGIOS_OK}"
 }
 
 testIgnoreConnectionStateCRITICAL() {
-    if [ -n "${http_proxy}" ] ||
-        [ -n "${https_proxy}" ] ||
-        [ -n "${HTTP_PROXY}" ] ||
-        [ -n "${HTTPS_PROXY}" ]; then
-        echo 'Using a proxy: skipping tests'
-    else
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems "${NAGIOS_CRITICAL}"
-        EXIT_CODE=$?
-        assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
-    fi
+    # shellcheck disable=SC2086
+    checkConnectionState "${NAGIOS_CRITICAL}" "CRITICAL: Cannot connect" ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems "${NAGIOS_CRITICAL}"
 }
 
 testIgnoreConnectionStateWARNING() {
-    if [ -n "${http_proxy}" ] ||
-        [ -n "${https_proxy}" ] ||
-        [ -n "${HTTP_PROXY}" ] ||
-        [ -n "${HTTPS_PROXY}" ]; then
-        echo 'Using a proxy: skipping tests'
-    else
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems "${NAGIOS_WARNING}"
-        EXIT_CODE=$?
-        assertEquals "wrong exit code" "${NAGIOS_WARNING}" "${EXIT_CODE}"
-    fi
+    # shellcheck disable=SC2086
+    checkConnectionState "${NAGIOS_WARNING}" "WARNING: Cannot connect" ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems "${NAGIOS_WARNING}"
 }
 
 testIgnoreConnectionStateError() {
-    if [ -n "${http_proxy}" ] ||
-        [ -n "${https_proxy}" ] ||
-        [ -n "${HTTP_PROXY}" ] ||
-        [ -n "${HTTPS_PROXY}" ]; then
-        echo 'Using a proxy: skipping tests'
-    else
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems 4
-        EXIT_CODE=$?
-        assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
-    fi
+    # shellcheck disable=SC2086
+    checkConnectionState "${NAGIOS_UNKNOWN}" "The specified state (4) is not valid" ${TEST_DEBUG} -H www.google.com --port 444 --timeout 1 --ignore-connection-problems 4
 }
 
 testIgnoreConnectionStateHTTP() {
-    if [ -n "${http_proxy}" ] ||
-        [ -n "${https_proxy}" ] ||
-        [ -n "${HTTP_PROXY}" ] ||
-        [ -n "${HTTPS_PROXY}" ]; then
-        echo 'Using a proxy: skipping tests'
-    else
-        # shellcheck disable=SC2086
-        ${SCRIPT} ${GITHUB_OPTIONS} -H www.github.com --port 443 --ignore-connection-problems 0 --ignore-exp
-        EXIT_CODE=$?
-        assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-    fi
+    # shellcheck disable=SC2086
+    checkConnectionState "${NAGIOS_OK}" "x509 certificate" ${GITHUB_OPTIONS} -H www.github.com --port 443 --ignore-connection-problems 0 --ignore-exp
 }
 
 testOrganizationFail() {
