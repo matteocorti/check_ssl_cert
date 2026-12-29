@@ -1,5 +1,8 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * .github/workflows/unit_tests.yml: Retry the openSUSE repository
+        refresh after mirror timeouts before installing test dependencies.
+
         * test/unit_tests.sh (testOpenSSLCapabilityCache, testHTTP3Options):
         Mark indirectly called test helpers to avoid false SC2317 warnings
         with ShellCheck 0.10.

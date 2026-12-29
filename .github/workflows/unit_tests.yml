@@ -188,6 +188,13 @@ jobs:
         if: matrix.os == 'openSUSE'
         run: |
           docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e TEST_SUITE -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
+            # An implicit refresh can skip repo-oss after a mirror timeout.
+            for delay in 5 15 0; do
+              zypper --non-interactive refresh repo-oss && break
+              [ "$delay" -ne 0 ] || exit 1
+              echo "Retrying openSUSE repository refresh in ${delay}s"
+              sleep "$delay"
+            done
             zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils diffutils gawk man
             /bin/sh ci-tests.sh "$TEST_SUITE" "$USE_PROXY"'
 
