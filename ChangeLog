@@ -1,5 +1,21 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * test/integration_tests.sh (testCiphersOK): Check that Nmap can
+        load ssl-enum-ciphers before running the live test. Count the
+        skip on builds without scripting support, including NetBSD.
+
+        * test/integration_tests.sh (assertConnectionFailure): Accept the
+        OpenSSL lookup diagnostic seen on OmniOS with --do-not-resolve.
+
+        * test/integration_tests.sh (testCiphersNonStandardPort,
+        testCiphersError): Verify port selection, grade parsing and warning
+        handling with fixed Nmap output. Keep testCiphersOK as a live check.
+
+        * check_ssl_cert (is_pem_crl): Identify CRLs by the first certificate
+        or CRL header so incidental CRL text cannot skip verification.
+        * test/unit_tests.sh (testSecurityLevelFiles): Reproduce the
+        standalone weak-key failure with deterministic PEM metadata.
+
         * test/integration_tests.sh (assertConnectionFailure, testDANE211):
         Recognize LibreSSL's broken pipe and poll error diagnostics for
         rejected proxy connections and check DNS replies for TLSA 2 1 1

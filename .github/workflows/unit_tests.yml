@@ -356,28 +356,19 @@ jobs:
     # The host should always be linux
     runs-on: ubuntu-latest
     name: Running RPM tests on Fedora
-    strategy:
-      fail-fast: false
-      matrix:
-        distro:
-          - 'fedora'
-        include:
-          - distro: 'fedora'
-            display_name: Fedora
-            pre: >-
-              dnf install -y hostname &&
-              dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git bash-completion
     steps:
 
       - name: Git clone repository
         uses: actions/checkout@v7
 
-      - name: Build the RPM on ${{ matrix.display_name }}
+      - name: Build the RPM on Fedora
         env:
-          PRE: ${{ matrix.pre }}
+          PRE: >-
+            dnf install -y hostname &&
+            dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git bash-completion
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" fedora:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && uname -a \
               && make rpm'
@@ -387,28 +378,19 @@ jobs:
     # The host should always be linux
     runs-on: ubuntu-latest
     name: Running RPM tests without bash completion on Fedora
-    strategy:
-      fail-fast: false
-      matrix:
-        distro:
-          - 'fedora'
-        include:
-          - distro: 'fedora'
-            display_name: Fedora
-            pre: >-
-              dnf install -y hostname &&
-              dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git
     steps:
 
       - name: Git clone repository
         uses: actions/checkout@v7
 
-      - name: Build the RPM on ${{ matrix.display_name }}
+      - name: Build the RPM on Fedora
         env:
-          PRE: ${{ matrix.pre }}
+          PRE: >-
+            dnf install -y hostname &&
+            dnf install -y nmap ShellCheck curl sudo perl make bzip2 file openssl bind-utils rpm-build git
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
+          docker run --network host -w /check_ssl_cert -v "$PWD:/check_ssl_cert" fedora:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && uname -a \
               && make rpm'

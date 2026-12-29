@@ -1451,6 +1451,8 @@ testSecurityLevelFiles() {
     assertContains "weak leaf diagnostic" "${output}" "EE certificate key too weak"
 
     "${OPENSSL}" x509 -req -in "${CSR}" -CA "${ROOT}" -CAkey "${ROOT_KEY}" -set_serial 5 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
+    # Reproduce an incidental CRL substring without relying on random PEM data.
+    echo '# CRL distribution metadata' >>"${LEAF}"
     output=$("${SCRIPT}" "$@" -f "${LEAF}")
     assertEquals "weak standalone leaf" "${NAGIOS_CRITICAL}" "$?"
     assertContains "standalone diagnostic" "${output}" "EE certificate key too weak"

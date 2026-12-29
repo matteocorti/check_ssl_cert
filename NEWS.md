@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Fixed a certificate file verification bypass when PEM data happened to contain `CRL`.
   * Fixed organization matching when LibreSSL prints an empty certificate subject.
   * Improved proxy integration tests for older TLS clients and intermittent OCSP responder failures.
   * Updated Bash completion for command-line options, protocols, fingerprint algorithms and IP versions.

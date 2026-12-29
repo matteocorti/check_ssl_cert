@@ -1,5 +1,10 @@
 ## Unreleased
 
+Local certificate checks now distinguish certificates from revocation lists
+by their PEM headers. Previously, the letters `CRL` in certificate data or
+comments could cause verification to be skipped, including the key strength
+check requested by `--security-level`.
+
 Organization checks now read UTF-8 names on LibreSSL even when the default
 subject output is empty. Bash completion includes `--fingerprint-alg`,
 `--ignore-dh`, `--ignore-ssl-labs-errors`, `--nmap-with-proxy` and the

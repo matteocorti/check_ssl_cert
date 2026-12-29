@@ -3461,7 +3461,7 @@ fetch_certificate() {
         TYPE_TMP="$(file_description "${CERT}")"
         debuglog "certificate type (2): ${TYPE_TMP}"
 
-        if ! "${GREP_BIN}" -q -F 'CRL' "${CERT}"; then
+        if ! is_pem_crl "${CERT}"; then
 
             # File checks use verify, which does not receive s_client's cipher settings.
             if [ -n "${VERIFY_LEVEL}" ] && ! "${OPENSSL}" verify -help 2>&1 | "${GREP_BIN}" -q -- '-auth_level'; then
@@ -3782,6 +3782,16 @@ add_performance_data() {
     else
         PERFORMANCE_DATA="${PERFORMANCE_DATA} $1"
     fi
+}
+
+################################################################################
+# Classify the first certificate or CRL, ignoring comments and base64 data.
+is_pem_crl() {
+    LC_ALL=C awk '
+        /^-----BEGIN (TRUSTED |X509 )?CERTIFICATE-----[[:space:]]*$/ { exit }
+        /^-----BEGIN X509 CRL-----[[:space:]]*$/ { crl = 1; exit }
+        END { exit !crl }
+    ' "$1"
 }
 
 ################################################################################
@@ -7223,7 +7233,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     fi
 
-    if ascii_grep "BEGIN X509 CRL" "${CERT}"; then
+    if is_pem_crl "${CERT}"; then
         # we are dealing with a CRL file
         OPENSSL_COMMAND="crl"
         OPENSSL_PARAMS="-nameopt utf8,oneline,-esc_msb"

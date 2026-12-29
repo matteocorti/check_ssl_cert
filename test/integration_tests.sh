@@ -780,6 +780,10 @@ testCertificateWithEmptySubject() {
 
 # see #449
 assertConnectionFailure() {
+    # With --do-not-resolve, OpenSSL can report BIO_lookup_ex itself.
+    if printf '%s\n' "$1" | grep -Eq '^SSL_CERT CRITICAL [^ ]+: Unknown host[[:space:]]*$'; then
+        return 0
+    fi
     # A rejected CONNECT can surface as EOF, a broken pipe or a poll error in LibreSSL.
     case "${TLS_VERSION}" in
         LibreSSL*)
@@ -936,99 +940,65 @@ testCiphersOK() {
         [ -n "${HTTP_PROXY}" ] ||
         [ -n "${HTTPS_PROXY}" ]; then
         echo 'Using a proxy: skipping tests'
+    elif ! command -v nmap >/dev/null; then
+        echo "Skipping live cipher test: nmap is not installed"
+    elif ! nmap --script-help ssl-enum-ciphers >/dev/null 2>&1; then
+        echo "Skipping live cipher test: nmap lacks scripting support or ssl-enum-ciphers"
     else
-
-        # check if nmap is installed
-        if command -v nmap >/dev/null; then
-
-            # check if ssl-enum-ciphers is present
-            if ! nmap --script ssl-enum-ciphers 2>&1 | grep -q -F 'NSE: failed to initialize the script engine'; then
-
-                # Cloudflare can serve the WE1 P-256 intermediate. Only check cipher grades here.
-                # shellcheck disable=SC2086
-                ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H cloudflare.com --check-ciphers C --ignore-exp --ignore-p256-ca
-                EXIT_CODE=$?
-                assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-
-            else
-                echo "no ssl-enum-ciphers nmap script found: skipping ciphers test"
-            fi
-
-        else
-            echo "no nmap found: skipping ciphers test"
-        fi
-
+        # Cloudflare can serve the WE1 P-256 intermediate. Only check cipher grades here.
+        # shellcheck disable=SC2086
+        ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H cloudflare.com --check-ciphers C --ignore-exp --ignore-p256-ca
+        EXIT_CODE=$?
+        assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
+        return $?
     fi
+    # Record the skipped assertion in shUnit2's summary.
+    startSkipping
+    fail "Live cipher check unavailable"
+}
 
+# Keep the live Nmap check in testCiphersOK. These cases need a stable
+# grade and warning regardless of the remote host or installed NSE version.
+runCipherFixture() {
+    create_temporary_test_file
+    CIPHER_NMAP=${TEMPFILE}
+    cat >"${CIPHER_NMAP}" <<'EOF'
+#!/bin/sh
+case " $* " in
+    *" --script +ssl-enum-ciphers "*) ;;
+    *) exit 1 ;;
+esac
+echo '| ssl-enum-ciphers:'
+case " $* " in
+    *" -p 8443 "*) ;;
+    *" -p 443 "*)
+        echo '|   warnings:'
+        echo '|     test cipher warning'
+        ;;
+    *) exit 1 ;;
+esac
+echo '|_  least strength: A'
+EOF
+    chmod +x "${CIPHER_NMAP}"
+    # shellcheck disable=SC2086
+    CIPHER_OUTPUT=$("${SCRIPT}" ${TEST_DEBUG} --file corti.li.pem --rootcert-file cabundle.crt \
+        --host corti.li --assume-online --do-not-resolve --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct \
+        --nmap-bin "${CIPHER_NMAP}" --nmap-with-proxy --verbose --check-ciphers A "$@" 2>&1)
+    CIPHER_STATUS=$?
+    assertContains "Nmap grade was parsed" "${CIPHER_OUTPUT}" "Cipher grade 80: A"
 }
 
 testCiphersNonStandardPort() {
-
-    # nmap ssl-enum-ciphers dumps core on CentOS 7 and RHEL 7
-    #    if [ -f /etc/redhat-release ] && grep -q '.*Linux.*release 7\.' /etc/redhat-release; then
-    #        echo 'Skipping tests on CentOS and RedHat 7 since nmap is crashing (core dump)'
-    #    el
-    if [ -f /etc/redhat-release ] && grep -q '.*Linux.*release 6\.' /etc/redhat-release; then
-        echo 'Skipping tests on CentOS and RedHat 6 since nmap is not delivering cipher strengths'
-    elif [ -n "${http_proxy}" ] ||
-        [ -n "${https_proxy}" ] ||
-        [ -n "${HTTP_PROXY}" ] ||
-        [ -n "${HTTPS_PROXY}" ]; then
-        echo 'Using a proxy: skipping tests'
-    else
-
-        # check if nmap is installed
-        if command -v nmap >/dev/null; then
-
-            # check if ssl-enum-ciphers is present
-            if ! nmap --script ssl-enum-ciphers 2>&1 | grep -q -F 'NSE: failed to initialize the script engine'; then
-
-                # shellcheck disable=SC2086
-                ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host corti.li --port 8443 --check-ciphers C --ignore-exp
-                EXIT_CODE=$?
-                assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-
-            else
-                echo "no ssl-enum-ciphers nmap script found: skipping ciphers test"
-            fi
-
-        else
-            echo "no nmap found: skipping ciphers test"
-        fi
-
-    fi
-
+    runCipherFixture --port 8443 --check-ciphers-warnings
+    assertEquals "cipher check on port 8443: ${CIPHER_OUTPUT}" "${NAGIOS_OK}" "${CIPHER_STATUS}"
 }
 
 testCiphersError() {
-
-    # nmap ssl-enum-ciphers dumps core on CentOS 7 and RHEL 7w
-    if [ -f /etc/redhat-release ] && grep -q '.*Linux.*release 7\.' /etc/redhat-release; then
-        echo 'Skipping tests on CentOS and RedHat 7 since nmap is crashing (core dump)'
-    elif [ -f /etc/redhat-release ] && grep -q '.*Linux.*release 6\.' /etc/redhat-release; then
-        echo 'Skipping tests on CentOS and RedHat 6 since nmap is not delivering cipher strengths'
-    else
-
-        # check if nmap is installed
-        if command -v nmap >/dev/null; then
-
-            # check if ssl-enum-ciphers is present
-            if ! nmap --script ssl-enum-ciphers 2>&1 | grep -q -F 'NSE: failed to initialize the script engine'; then
-                # shellcheck disable=SC2086
-                ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com --check-ciphers A --check-ciphers-warnings --ignore-exp
-                EXIT_CODE=$?
-                assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
-
-            else
-                echo "no ssl-enum-ciphers nmap script found: skipping ciphers test"
-            fi
-
-        else
-            echo "no nmap found: skipping ciphers test"
-        fi
-
-    fi
-
+    runCipherFixture --port 443
+    assertEquals "grade A without warning checks: ${CIPHER_OUTPUT}" "${NAGIOS_OK}" "${CIPHER_STATUS}"
+    runCipherFixture --port 443 --check-ciphers-warnings
+    assertEquals "cipher warning: ${CIPHER_OUTPUT}" "${NAGIOS_CRITICAL}" "${CIPHER_STATUS}"
+    assertContains "cipher warning diagnostic" "${CIPHER_OUTPUT}" "offers ciphers with warnings: test cipher warning"
 }
 
 # SSL Labs (last one as it usually takes a lot of time)
