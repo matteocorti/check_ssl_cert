@@ -17,6 +17,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      integration:
+        type: boolean
+        default: false
       proxy:
         type: boolean
         default: false
@@ -24,10 +27,13 @@ on:
 permissions:
   contents: read
 
+env:
+  TEST_SUITE: ${{ inputs.integration && 'integration' || 'unit' }}
+
 jobs:
 
   portability:
-    name: Running unit tests on ${{ matrix.os }}
+    name: Running ${{ inputs.integration && 'integration' || 'unit' }} tests on ${{ matrix.os }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,12 +70,12 @@ jobs:
           path: ci-shunit2
           persist-credentials: false
 
-      # Mirror GNUmakefile's unit_tests target using the native /bin/sh.
-      - &prepare-unit
+      # Copy the runner to the workspace root for VM synchronization.
+      - &prepare-tests
         name: Prepare the guest test command
         run: |
           chmod +x ci-shunit2/shunit2
-          cp .github/run-tests.sh ci-unit.sh
+          cp .github/run-tests.sh ci-tests.sh
 
       - &start-proxy
         name: Start loopback proxy
@@ -81,28 +87,28 @@ jobs:
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           prepare: pkg install -y curl nmap p5-TimeDate bind-tools ca_root_nss
-          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+          run: ${{ !inputs.proxy && format('/bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on OpenBSD
         if: matrix.os == 'OpenBSD'
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
           prepare: pkg_add curl nmap p5-TimeDate
-          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+          run: ${{ !inputs.proxy && format('/bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on NetBSD
         if: matrix.os == 'NetBSD'
         uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
           prepare: /usr/sbin/pkg_add -u curl nmap p5-TimeDate mozilla-rootcerts-openssl
-          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+          run: ${{ !inputs.proxy && format('/bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on DragonFly BSD
         if: matrix.os == 'DragonFly BSD'
         uses: vmactions/dragonflybsd-vm@84881684c8771163f1dd37820a358aa3cd8bc2f2 # v1.3.5
         with:
           prepare: pkg install -y python3 curl nmap p5-TimeDate bind-tools ca_root_nss
-          run: ${{ !inputs.proxy && '/bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+          run: ${{ !inputs.proxy && format('/bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on Solaris 11.4
         if: matrix.os == 'Solaris'
@@ -110,7 +116,7 @@ jobs:
         with:
           release: "11.4"
           prepare: pkgutil -y -i curl nmap
-          run: ${{ !inputs.proxy && 'PATH=/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:$PATH /bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+          run: ${{ !inputs.proxy && format('PATH=/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:$PATH /bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on OmniOS
         if: matrix.os == 'OmniOS'
@@ -119,7 +125,7 @@ jobs:
           prepare: |
             # IPS returns 4 when all requested packages are already installed.
             pkg install web/curl network/dns/bind file/gnu-coreutils library/security/openssl || [ "$?" -eq 4 ]
-          run: ${{ !inputs.proxy && 'PATH=/usr/xpg4/bin:/usr/bin:/usr/sbin:/usr/gnu/bin:$PATH /bin/sh ci-unit.sh' || 'test -r ci-unit.sh' }}
+          run: ${{ !inputs.proxy && format('PATH=/usr/xpg4/bin:/usr/bin:/usr/sbin:/usr/gnu/bin:$PATH /bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       # VM Actions leaves an SSH alias and a synchronized workspace.
       # Forward only the guest's loopback port for the duration of the suite.
@@ -133,29 +139,29 @@ jobs:
           case "$(uname -s)" in
             SunOS) export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:/usr/gnu/bin:$PATH" ;;
           esac
-          /bin/sh ci-unit.sh unit true
+          /bin/sh ci-tests.sh "${{ env.TEST_SUITE }}" true
           EOF
 
       - name: Test on Rocky Linux
         if: matrix.os == 'Rocky Linux'
         run: |
-          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
+          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e TEST_SUITE -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src quay.io/rockylinux/rockylinux:9 /bin/sh -ec '
             dnf install -y --allowerasing curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps-ng findutils diffutils man-db
-            /bin/sh ci-unit.sh unit "$USE_PROXY"'
+            /bin/sh ci-tests.sh "$TEST_SUITE" "$USE_PROXY"'
 
       - name: Test on openSUSE
         if: matrix.os == 'openSUSE'
         run: |
-          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
+          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e TEST_SUITE -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src opensuse/tumbleweed /bin/sh -ec '
             zypper --non-interactive install curl nmap perl-TimeDate perl openssl bind-utils bc file hostname procps findutils diffutils gawk man
-            /bin/sh ci-unit.sh unit "$USE_PROXY"'
+            /bin/sh ci-tests.sh "$TEST_SUITE" "$USE_PROXY"'
 
       - name: Test on Arch Linux
         if: matrix.os == 'Arch Linux'
         run: |
-          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src archlinux:base /bin/sh -ec '
+          docker run --rm ${{ inputs.proxy && '--network host' || '' }} -e TEST_SUITE -e USE_PROXY="${{ inputs.proxy }}" -v "$PWD:/src" -w /src archlinux:base /bin/sh -ec '
             pacman -Syu --needed --noconfirm curl nmap perl perl-timedate openssl bind bc file inetutils procps-ng findutils diffutils gawk man-db
-            /bin/sh ci-unit.sh unit "$USE_PROXY"'
+            /bin/sh ci-tests.sh "$TEST_SUITE" "$USE_PROXY"'
 
       - &stop-proxy
         name: Stop loopback proxy
@@ -163,7 +169,7 @@ jobs:
         run: kill "$TEST_PROXY_PID" 2>/dev/null || true
 
   macos:
-    name: Running unit tests on macos-26-intel
+    name: Running ${{ inputs.integration && 'integration' || 'unit' }} tests on macos-26-intel
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
@@ -172,13 +178,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/macos-tests
         with:
-          suite: unit
+          suite: ${{ env.TEST_SUITE }}
           proxy: ${{ inputs.proxy && 'true' || 'false' }}
 
   # Vary one component at a time. Shell jobs use Ubuntu's OpenSSL and
   # TLS jobs keep /bin/sh. Each job has its own checkout.
   compatibility:
-    name: Unit tests with ${{ matrix.name }}
+    name: ${{ inputs.integration && 'Integration' || 'Unit' }} tests with ${{ matrix.name }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -213,7 +219,7 @@ jobs:
         with:
           persist-credentials: false
       - *fetch-shunit
-      - *prepare-unit
+      - *prepare-tests
       - name: Install test dependencies
         run: |
           sudo apt-get update
@@ -225,8 +231,8 @@ jobs:
         run: |
           sudo apt-get install -y dash bash ksh93u+m mksh busybox yash
           test -x "${INTERPRETER%% *}"
-          sed -i "1c#!$INTERPRETER" check_ssl_cert test/unit_tests.sh
-          head -n 1 check_ssl_cert test/unit_tests.sh
+          sed -i "1c#!$INTERPRETER" check_ssl_cert "test/${TEST_SUITE}_tests.sh"
+          head -n 1 check_ssl_cert "test/${TEST_SUITE}_tests.sh"
       - name: Build a verified TLS CLI in a private prefix
         if: matrix.archive
         env:
@@ -255,7 +261,7 @@ jobs:
             echo "SSL_CERT_DIR=/etc/ssl/certs"
           } >> "$GITHUB_ENV"
       - *start-proxy
-      - name: Run unit tests
+      - name: Run ${{ env.TEST_SUITE }} tests
         env:
           EXPECTED_TLS: ${{ matrix.archive && matrix.name || '' }}
         run: |
@@ -263,7 +269,7 @@ jobs:
             test "$(command -v openssl)" = "$RUNNER_TEMP/tls/bin/openssl"
             [[ "$(openssl version)" == "$EXPECTED_TLS"* ]]
           fi
-          /bin/sh ci-unit.sh unit "${{ inputs.proxy }}"
+          /bin/sh ci-tests.sh "$TEST_SUITE" "${{ inputs.proxy }}"
       - *stop-proxy
 
   ##############################################################################
@@ -272,7 +278,7 @@ jobs:
   linux:
     # The host should always be linux
     runs-on: ubuntu-latest
-    name: Running unit tests on ${{ matrix.display_name }}
+    name: Running ${{ inputs.integration && 'integration' || 'unit' }} tests on ${{ matrix.display_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -317,18 +323,18 @@ jobs:
         uses: actions/checkout@v7
 
       - *fetch-shunit
-      - *prepare-unit
+      - *prepare-tests
       - *start-proxy
-      - name: Run the unit tests on ${{ matrix.display_name }}
+      - name: Run the ${{ env.TEST_SUITE }} tests on ${{ matrix.display_name }}
         env:
           PRE: ${{ matrix.pre }}
         run: |
           printf '%s\n' "$PRE" > ./prep-cmd.sh
-          docker run --network host -e USE_PROXY="${{ inputs.proxy }}" -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
+          docker run --network host -e TEST_SUITE -e USE_PROXY="${{ inputs.proxy }}" -w /check_ssl_cert -v "$PWD:/check_ssl_cert" ${{ matrix.distro }}:latest \
               /bin/sh -c 'sh ./prep-cmd.sh \
               && perl -MDate::Parse -e 1 \
               && uname -a \
-              && /bin/sh ci-unit.sh unit "$USE_PROXY" \
+              && /bin/sh ci-tests.sh "$TEST_SUITE" "$USE_PROXY" \
               && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
               && make dist \
               && sudo make install_bash_completion && bash -c "source ./check_ssl_cert.completion && complete -p check_ssl_cert" \
@@ -337,6 +343,7 @@ jobs:
       - *stop-proxy
 
   rpm:
+    if: ${{ !inputs.integration }}
     # The host should always be linux
     runs-on: ubuntu-latest
     name: Running RPM tests on ${{ matrix.display_name }}
@@ -367,6 +374,7 @@ jobs:
               && make rpm'
 
   rpm-nocompletion:
+    if: ${{ !inputs.integration }}
     # The host should always be linux
     runs-on: ubuntu-latest
     name: Running RPM tests without bash completion on ${{ matrix.display_name }}

@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Integration tests without a proxy now cover the same systems, shells and TLS libraries as the unit tests.
   * Proxy unit tests now cover the same systems, shells and TLS libraries as the regular unit tests.
 
 * 2026-12-28 Version 2.111.0

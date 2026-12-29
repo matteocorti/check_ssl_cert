@@ -1,5 +1,10 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * .github/workflows/integration_tests.yml, .github/workflows/unit_tests.yml:
+        Run direct integration tests across the shared OS, shell and TLS
+        matrices. Keep Fedora RPM builds specific to unit test workflows.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document integration coverage.
+
         * test/unit_tests.sh (testGroupedVariables, testFloatingPointThresholds):
         Avoid depending on Google's OCSP responder when testing grouped
         options and fractional thresholds through a proxy.

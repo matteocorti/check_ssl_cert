@@ -605,6 +605,12 @@ To run the test suite you will need [shUnit2](https://github.com/kward/shunit2)
 
 Run ```make test``` to execute the whole test suite.
 
+Run `make integration_tests` locally with proxy variables unset for direct
+connections. The non-proxy integration workflow runs daily at 07:42 UTC.
+To trigger it separately, use `gh workflow run integration_tests.yml --ref master`.
+It shares the unit suite's operating system, shell and TLS matrices and
+requires access to external services.
+
 For local proxy unit tests, install Tinyproxy and run `make unit_tests_with_proxy`
 with port 8888 available on loopback.
 

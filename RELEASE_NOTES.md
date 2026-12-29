@@ -1,5 +1,9 @@
 ## Unreleased
 
+Daily and manually triggered integration tests without a proxy now use the
+same 14 operating system targets, six shell configurations and four TLS
+builds as the unit tests. These tests depend on live external services.
+
 The proxy workflow now runs unit tests across the same 14 operating system
 targets, six shell configurations and four TLS builds as the regular workflow.
 Each test job verifies access to Tinyproxy before running the suite.
