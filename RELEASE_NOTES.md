@@ -1,5 +1,10 @@
 ## Unreleased
 
+HTTP/3 header checks now use `--http3-only` with the selected curl.
+If the installed curl or libcurl cannot use HTTP/3, the check returns
+UNKNOWN and identifies the missing capability. Use `--curl-bin` to select
+a compatible build. Certificate-only QUIC checks are unaffected (#601).
+
 Selecting `--protocol h3` now enables QUIC automatically. The existing
 `--quic` shorthand still works. If the local OpenSSL client lacks QUIC,
 the check returns UNKNOWN before connecting. Combining `--quic` with

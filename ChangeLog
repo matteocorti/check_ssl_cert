@@ -1,5 +1,13 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert: Allow HTTP/3 header checks, probe the selected
+        curl for --http3-only and limit that option to header requests.
+        Honor --http-headers-path and the HTTP/3 port (#601).
+        * test/unit_tests.sh (testHTTP3Headers): Cover curl capabilities,
+        header options, path, port and protocol selection.
+        * README.md, check_ssl_cert.1, NEWS.md, RELEASE_NOTES.md:
+        Document HTTP/3 header requirements.
+
         * check_ssl_cert (main): Enable QUIC for --protocol h3 and correct
         the conflicting protocol diagnostic (#600).
         * test/unit_tests.sh (testHTTP3Options): Cover both option forms,

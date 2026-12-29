@@ -995,9 +995,54 @@ checkIPMatch() {
 }
 
 # shellcheck disable=SC2034,SC2329,SC2317
+testHTTP3Headers() {
+    create_temporary_test_file
+    header_curl=${TEMPFILE}
+    cat >"${header_curl}" <<'EOF'
+#!/bin/sh
+case "$*" in
+    '--help all') echo ' --http3 --http3-only' ;;
+    '-q --http3-only --version') [ "$HTTP3_SUPPORTED" = yes ] || exit 2 ;;
+    *) exit 1 ;;
+esac
+EOF
+    chmod +x "${header_curl}"
+    runHeaderCheck() (
+        TEMPORARY_FILES=''
+        export HTTP3_SUPPORTED="$1"
+        shift
+        check_s_client_option() { [ "$1" = -quic ]; }
+        # shellcheck disable=SC2329
+        check_endpoint() {
+            exec_with_timeout() {
+                shift 3
+                echo "$*"
+            }
+            fetch_http_headers
+            remove_temporary_test_files
+            exit 0
+        }
+        main --no-proxy --assume-online --do-not-resolve -H test.example --curl-bin "${header_curl}" "$@"
+    )
+    output=$(runHeaderCheck yes --protocol h3 --require-http-header strict-transport-security --http-headers-path /probe -p 8443)
+    assertContains "HTTP/3 header transport" "${output}" "--http3-only"
+    assertContains "HTTP/3 header endpoint" "${output}" "https://test.example:8443/probe"
+    output=$(runHeaderCheck no --quic --require-no-http-header Server --ignore-ocsp --ignore-crl)
+    assertEquals "unsupported curl" "${NAGIOS_UNKNOWN}" "$?"
+    assertContains "curl diagnostic" "${output}" "does not support --http3-only"
+    output=$(runHeaderCheck yes -P h3 --check-http-headers)
+    assertContains "HTTP/3 header preset" "${output}" "--http3-only"
+    output=$(runHeaderCheck no -P h2 --require-http-header strict-transport-security)
+    assertNotContains "HTTP/2 does not use QUIC" "${output}" "--http3-only"
+    output=$(runHeaderCheck yes -P smtp --require-http-header strict-transport-security)
+    assertEquals "reject non-HTTP headers" "${NAGIOS_UNKNOWN}" "$?"
+}
+
 testHTTP3Options() {
     runHTTP3Check() (
         TEMPORARY_FILES=''
+        # Called by require_s_client_option in main.
+        # shellcheck disable=SC2329
         check_s_client_option() {
             [ "$1" = -quic ] && [ "${QUIC_AVAILABLE}" = yes ]
         }

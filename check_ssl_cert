@@ -56,7 +56,7 @@ EARLIEST_VALIDITY_SECONDS=""
 HOST_CACHE="${HOME}/.check_ssl_cert-cache"
 REQUIRED_HTTP_HEADERS=""
 UNREQUIRED_HTTP_HEADERS=""
-HTTP_HEADERS_PATH="/"
+HTTP_HEADERS_PATH=""
 STATUS_CRITICAL=2
 STATUS_OK=0
 STATUS_UNKNOWN=3
@@ -180,6 +180,11 @@ fetch_http_headers() {
         TIMEOUT_REASON='Fetching HTTP headers'
 
         debuglog "Fetching headers"
+        path=${HTTP_HEADERS_PATH:-/}
+        header_host=${HOST}
+        if [ "${PROTOCOL}" = h3 ]; then
+            header_host="${HOST}:${PORT}"
+        fi
 
         create_temporary_file
         CACHED_HEADERS=${TEMPFILE}
@@ -197,7 +202,7 @@ fetch_http_headers() {
         # -k (--insecure): ignore TLS problems (we want to check the headers anyway)
         # -o (--output): discard the output (we are only interested in the HTTP headers)
         # shellcheck disable=SC2086,SC2248
-        exec_with_timeout "" "${CACHED_HEADERS}" "" "${CURL_BIN}" ${CURL_QUIC} ${CURL_PROXY} ${CURL_RESOLVE} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} -k -s -D- -A "${HTTP_USER_AGENT}" -o /dev/null -L "https://${HOST}${path}"
+        exec_with_timeout "" "${CACHED_HEADERS}" "" "${CURL_BIN}" ${CURL_QUIC} ${CURL_PROXY} ${CURL_RESOLVE} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} -k -s -D- -A "${HTTP_USER_AGENT}" -o /dev/null -L "https://${header_host}${path}"
         RET=$?
 
         if [ "${RET}" -ne 0 ]; then
@@ -2528,10 +2533,10 @@ check_crl() {
             TIMEOUT_REASON="fetching CRL"
             if [ -n "${HTTP_USER_AGENT}" ]; then
                 # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${CRL_URI}"
+                exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${CRL_URI}"
             else
                 # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${CRL_URI}"
+                exec_with_timeout "" "${CRL_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} --silent --location "${CRL_URI}"
             fi
             crl_status=$?
             unset TIMEOUT_REASON
@@ -3161,7 +3166,7 @@ fetch_ssl_labs() {
         set --
     fi
     # shellcheck disable=SC2086,SC2248
-    exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent "$@" "${SSL_LABS_URL}${IGNORE_SSL_LABS_CACHE}"
+    exec_with_timeout "" "${JSON}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} --silent "$@" "${SSL_LABS_URL}${IGNORE_SSL_LABS_CACHE}"
 }
 
 ################################################################################
@@ -4678,9 +4683,9 @@ $2"
             shift 2
             ;;
 
-        --require-security-headers-path)
-            check_option "${HTTP_HEADERS_PATH}" '--require-security-header-path'
-            check_option_argument '--require-security-header-path path' "$2"
+        --http-headers-path | --require-security-headers-path)
+            check_option "${HTTP_HEADERS_PATH}" "$1"
+            check_option_argument "$1" "$2"
             HTTP_HEADERS_PATH=$2
             shift 2
             ;;
@@ -5660,7 +5665,7 @@ run_check() {
 
         # we check HTTP headers only with HTTP/HTTPS
         if [ -z "${IGNORE_HTTP_HEADERS}" ]; then
-            if [ -z "${PROTOCOL}" ] || [ "${PROTOCOL}" = 'http' ] || [ "${PROTOCOL}" = 'https' ] || [ "${PROTOCOL}" = 'h2' ]; then
+            if [ -z "${PROTOCOL}" ] || [ "${PROTOCOL}" = 'http' ] || [ "${PROTOCOL}" = 'https' ] || [ "${PROTOCOL}" = 'h2' ] || [ "${PROTOCOL}" = 'h3' ]; then
                 REQUIRED_HTTP_HEADERS="${DEFAULT_REQUIRED_HTTP_HEADERS}"
                 UNREQUIRED_HTTP_HEADERS="${DEFAULT_UNREQUIRED_HTTP_HEADERS}"
             fi
@@ -5684,11 +5689,13 @@ run_check() {
         HOST='localhost'
     fi
 
+    HEADERS_REQUESTED="${REQUIRED_HTTP_HEADERS}${UNREQUIRED_HTTP_HEADERS}${DEBUG_HEADERS}"
+    CURL_QUIC=''
     # HTTP checks do only make sense with HTTP
     # do not split the next line otherwise ShellCheck will fail to parse it
     # see https://www.shellcheck.net/wiki/SC2235 for the { ; } syntax
-    if [ -n "${FILE}" ] || { [ -n "${PROTOCOL}" ] && [ "${PROTOCOL}" != 'http' ] && [ "${PROTOCOL}" != 'https' ] && [ "${PROTOCOL}" != 'h2' ]; }; then
-        if [ -n "${REQUIRED_HTTP_HEADERS}" ] || [ -n "${UNREQUIRED_HTTP_HEADERS}" ]; then
+    if [ -n "${FILE}" ] || { [ -n "${PROTOCOL}" ] && [ "${PROTOCOL}" != 'http' ] && [ "${PROTOCOL}" != 'https' ] && [ "${PROTOCOL}" != 'h2' ] && [ "${PROTOCOL}" != 'h3' ]; }; then
+        if [ -n "${HEADERS_REQUESTED}" ]; then
             unknown "HTTP headers can only be checked with HTTP[S]"
         fi
     fi
@@ -5705,7 +5712,7 @@ run_check() {
         if [ -n "${SSL_LAB_CRIT_ASSESSMENT}" ] ||
             [ -n "${OCSP}" ] ||
             [ -n "${CRL}" ] ||
-            [ -n "${REQUIRED_HTTP_HEADERS}" ] ||
+            [ -n "${HEADERS_REQUESTED}" ] ||
             [ -n "${IGNORE_CONNECTION_STATE}" ] ||
             [ -n "${FILE_URI}" ]; then
             debuglog "curl binary needed. SSL Labs = ${SSL_LAB_CRIT_ASSESSMENT}, OCSP = ${OCSP}, CURL = ${CRL}, IGNORE_CONNECTION_STATE=${IGNORE_CONNECTION_STATE}, FILE_URI=${FILE_URI}, REQUIRED_HTTP_HEADERS=${REQUIRED_HTTP_HEADERS}"
@@ -5760,10 +5767,12 @@ run_check() {
         PROTOCOL='h3'
         verboselog 'Using HTTP/3 over QUIC'
 
-        # check if curl supports HTTP/3
-        if curl --help all | grep -q -- --http3; then
-            debuglog 'curl supports HTTP/3'
-            CURL_QUIC='--http3'
+        # Help can list HTTP/3 even when the linked libcurl rejects it.
+        if [ -n "${HEADERS_REQUESTED}" ]; then
+            if ! "${CURL_BIN}" -q --http3-only --version >/dev/null 2>&1; then
+                unknown "${CURL_BIN} does not support --http3-only. HTTP/3 header checks require curl with HTTP/3 support"
+            fi
+            CURL_QUIC='--http3-only'
         fi
 
     fi
@@ -6050,7 +6059,7 @@ check_endpoint() {
 
             TIMEOUT_REASON="Resolving over HTTP with ${RESOLVE_OVER_HTTP}"
             # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${DNS_OVER_HTTP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" -H 'Content-Type: application/dns-json' "https://${RESOLVE_OVER_HTTP}/resolve?name=${HOST}&type=A"
+            exec_with_timeout "" "${DNS_OVER_HTTP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" -H 'Content-Type: application/dns-json' "https://${RESOLVE_OVER_HTTP}/resolve?name=${HOST}&type=A"
 
             if [ "${DEBUG}" -ge 1 ]; then
                 jq <"${DNS_OVER_HTTP}" | sed 's/^/[DBG]   /' 1>&2
@@ -6322,10 +6331,10 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             TIMEOUT_REASON="fetching certificate file"
             if [ -n "${HTTP_USER_AGENT}" ]; then
                 # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${FILE}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${FILE_URI}"
+                exec_with_timeout "" "${FILE}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} --silent --user-agent "${HTTP_USER_AGENT}" --location "${FILE_URI}"
             else
                 # shellcheck disable=SC2086,SC2248
-                exec_with_timeout "" "${FILE}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} ${INETPROTO} --silent --location "${FILE_URI}"
+                exec_with_timeout "" "${FILE}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${INETPROTO} --silent --location "${FILE_URI}"
             fi
             unset TIMEOUT_REASON
 

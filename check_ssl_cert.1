@@ -450,7 +450,10 @@ Set http_proxy and the s_client -proxy option
 Path of the python binary to be used
 .TP
 .BR "   --quic"
-Use HTTP/3 over QUIC (like --protocol h3)
+Use HTTP/3 over QUIC (like --protocol h3).
+Header checks require curl and libcurl with --http3-only support.
+The plugin returns UNKNOWN if this is unavailable and does not fall back
+to HTTP/2. Select a compatible curl with --curl-bin.
 .TP
 .BR "-q,--quiet"
 Do not produce any output

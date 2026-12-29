@@ -523,6 +523,17 @@ Options specified in the configuration file are read before processing the argum
 
 check\_ssl\_cert requires [```expect```](http://en.wikipedia.org/wiki/Expect) or [```timeout```](https://man7.org/linux/man-pages/man1/timeout.1.html) to enable timeouts. If ```expect``` or ```timeout``` are not present on your system, timeouts will be disabled.
 
+## HTTP/3 header checks
+
+```sh
+check_ssl_cert -H example.org --protocol h3 --require-http-header strict-transport-security
+```
+
+HTTP/3 header checks use the selected curl with `--http3-only` and never
+fall back to HTTP/2. If curl or its linked libcurl lacks this capability,
+the plugin returns UNKNOWN. Use `--curl-bin` to select a compatible build.
+A certificate-only QUIC check does not require HTTP/3 support in curl.
+
 ## Virtual servers
 
 check\_ssl\_cert supports the servername TLS extension in ```ClientHello```

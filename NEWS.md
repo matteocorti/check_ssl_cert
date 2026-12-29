@@ -1,6 +1,7 @@
 # News
 
 * Unreleased
+  * Added HTTP/3 header checks with an explicit curl capability check (#601).
   * Fixed `--protocol h3` to enable QUIC automatically and corrected the conflicting protocol message (#600).
   * Fixed OCSP issuer downloads when checking a QUIC endpoint (#599).
 
