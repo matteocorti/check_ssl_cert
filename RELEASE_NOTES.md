@@ -1,3 +1,9 @@
+## Unreleased
+
+When checking a QUIC endpoint, the plugin now lets curl negotiate the
+transport for OCSP issuer downloads independently. This prevents a failed
+issuer download when curl rejects the endpoint's `--http3` option (#599).
+
 ## check_ssl_cert 2.111.1
 
 ### Faster offline certificate checks

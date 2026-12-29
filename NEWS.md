@@ -1,5 +1,8 @@
 # News
 
+* Unreleased
+  * Fixed OCSP issuer downloads when checking a QUIC endpoint (#599).
+
 * 2026-12-29 Version 2.111.1
   * Avoid unnecessary DNS lookups when selecting the address family for nmap. This prevents DNS timeouts from delaying offline certificate checks with `--do-not-resolve`.
 * 2026-12-29 Version 2.111.0

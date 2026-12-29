@@ -2236,14 +2236,14 @@ fetch_issuer_cert() {
 
         debuglog "Fetching issuer certificate ${ELEMENT_ISSUER_URI} to ${ISSUER_CERT_TMP}"
 
-        # The CA host may not support the address family selected for the endpoint.
+        # The CA host may not support the address family or transport selected for the endpoint.
         TIMEOUT_REASON="Fetching issuer ${ELEMENT_ISSUER_URI}"
         if [ -n "${HTTP_USER_AGENT}" ]; then
             # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} --fail --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
+            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} --fail --silent --user-agent "${HTTP_USER_AGENT}" --location "${ELEMENT_ISSUER_URI}"
         else
             # shellcheck disable=SC2086,SC2248
-            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} ${CURL_QUIC} --fail --silent --location "${ELEMENT_ISSUER_URI}"
+            exec_with_timeout "" "${ISSUER_CERT_TMP}" "" "${CURL_BIN}" ${CURL_PROXY} ${CURL_PROXY_ARGUMENT:+"${CURL_PROXY_ARGUMENT}"} --fail --silent --location "${ELEMENT_ISSUER_URI}"
         fi
         issuer_status=$?
         unset TIMEOUT_REASON

@@ -1,5 +1,10 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (fetch_issuer_cert): Keep the endpoint's HTTP/3
+        option out of OCSP issuer downloads (#599).
+        * test/unit_tests.sh (testMultipleOCSPIssuers): Cover QUIC with
+        and without a custom HTTP user agent.
+
         * check_ssl_cert: Cache OpenSSL version and command help for each
         invocation. Share probes across addresses, including legacy usage
         output. Validate DTLS after selecting the OpenSSL executable.

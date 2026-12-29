@@ -625,6 +625,7 @@ EOF
         el_number=1
         INETPROTO=$3
         HTTP_USER_AGENT=$4
+        CURL_QUIC=$5
         OCSP_IGNORE_ERRORS=$2
         CERT_ELEMENT=${LEAF}
         ISSUER_HASH=$(extract_cert_attribute issuer_hash "${LEAF}")
@@ -633,10 +634,10 @@ EOF
         trap 'rm -f "${cached}"; rmdir "${ISSUER_CERT_CACHE}"' EXIT
         cp "${OLD_CA}" "${cached}"
         exec_with_timeout() {
-            # The CA may only support the other address family (#591).
+            # The CA may require another address family or transport (#591, #599).
             for url in "$@"; do
                 case "${url}" in
-                -4 | -6) return 7 ;;
+                -4 | -6 | --http3) return 7 ;;
                 *) : ;;
                 esac
             done
@@ -665,6 +666,8 @@ EOF
     assertEquals "use and cache the matching issuer" matched "$(runIssuerCheck valid)"
     assertEquals "IPv6 endpoint with IPv4-only CA" matched "$(runIssuerCheck valid '' -6)"
     assertEquals "IPv4 endpoint with IPv6-only CA" matched "$(runIssuerCheck valid '' -4 'test agent')"
+    assertEquals "QUIC endpoint with HTTP issuer" matched "$(runIssuerCheck valid '' '' '' --http3)"
+    assertEquals "QUIC endpoint with HTTP issuer and user agent" matched "$(runIssuerCheck valid '' '' 'test agent' --http3)"
     assertEquals "no matching issuer" "OCSP error: no matching CA issuer for certificate element 1" "$(runIssuerCheck invalid)"
     assertEquals "issuer download failed" "OCSP error: unable to download CA issuer for certificate element 1" "$(runIssuerCheck offline)"
     assertEquals "ignored download error" "" "$(runIssuerCheck offline 1)"
