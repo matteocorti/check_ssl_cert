@@ -1,5 +1,9 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * NEWS.md, RELEASE_NOTES.md, CITATION.cff, check_ssl_cert.spec:
+        Finalize release 2.111.0 with the local verification fix and
+        independent OCSP and CRL limits.
+
         * test/integration_tests.sh (checkConnectionState): Supply port
         results when Nmap is unavailable on OmniOS. Verify the status
         message and require a real certificate for the HTTPS case.

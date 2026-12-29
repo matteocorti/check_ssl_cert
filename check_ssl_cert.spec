@@ -55,7 +55,8 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
-* Mon Dec 28 2026 Matteo Corti <matteo@corti.li> - 2.111.0-0
+* Tue Dec 29 2026 Matteo Corti <matteo@corti.li> - 2.111.0-0
+- Verify local certificate files containing incidental CRL text
 - Set independent certificate chain limits for OCSP and CRL checks
 - Preserve monitoring exit codes on OpenBSD and improve portability
 

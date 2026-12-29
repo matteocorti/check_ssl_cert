@@ -1,26 +1,14 @@
 # News
 
-* Unreleased
-  * Fixed a certificate file verification bypass when PEM data happened to contain `CRL`.
-  * Fixed organization matching when LibreSSL prints an empty certificate subject.
-  * Improved proxy integration tests for older TLS clients and intermittent OCSP responder failures.
-  * Updated Bash completion for command-line options, protocols, fingerprint algorithms and IP versions.
-  * Fixed DNSSEC checks on Solaris and updated integration test dependencies on macOS, OpenBSD, Solaris and OmniOS.
-  * Fixed IPv4 checks on minimal systems without `ip` or `ifconfig`.
-  * Integration tests with and without a proxy now cover the same systems, shells and TLS libraries as the unit tests.
-  * Proxy unit tests now cover the same systems, shells and TLS libraries as the regular unit tests.
-
-* 2026-12-28 Version 2.111.0
+* 2026-12-29 Version 2.111.0
+  * Fixed a local file verification bypass. Incidental `CRL` text in PEM data or comments could cause the plugin to skip certificate verification, including `--security-level` checks.
   * Added `--ocsp-element N` and `--crl-element N` to limit direct OCSP and CRL checks independently without restricting other chain checks (#596).
   * Fixed an OpenBSD ksh cleanup bug that could return OK after reporting a critical certificate error.
-  * Improved LibreSSL compatibility and certificate handling in ksh93 pipelines.
-  * Fixed DER certificate and root CA detection on Solaris, where `file` lacks `-L` and `-b`.
-  * Fixed `--no-proxy` so inherited proxy settings no longer affect OpenSSL and curl arguments.
-  * Fixed false missing Subject Alternative Name errors and incorrect date detection on Solaris.
-  * Improved Solaris compatibility for grouped short options, certificate algorithm detection and numeric comparisons.
-  * Removed the dependency on a system `openssl.cnf` when generating test certificates. Added missing test tools on openSUSE and Rocky Linux.
-  * Fixed OpenSSL version, configuration directory and certificate issuer parsing on Solaris systems where `sed` lacks `-E`.
-  * Fixed a false missing-OpenSSL error in BSD unit tests and prevented portability jobs from passing when no tests run.
+  * Fixed UTF-8 organization matching on LibreSSL, protocol selection for LibreSSL presets and certificate handling in ksh93 pipelines.
+  * Fixed `--no-proxy` with inherited proxy settings and IPv4 checks on systems without `ip` or `ifconfig`.
+  * Improved Solaris support for DER files, root certificates, Subject Alternative Names, DNSSEC, dates, OpenSSL version detection, issuer matching, grouped options and numeric comparisons.
+  * Updated Bash completion for options, protocols, fingerprint algorithms and IP versions.
+  * Expanded direct and proxy test coverage across operating systems, shells and TLS libraries. Improved test dependencies, certificate fixtures and detection of empty test runs.
 
 * 2026-12-28 Version 2.110.1
   * Fixed false CRITICAL results for valid multi-day direct OCSP responses (#596). Added `--ocsp-max-age hours` for stricter freshness checks.

@@ -1128,6 +1128,7 @@ EOF
             OPENSSL_VERSION=${OPENSSL_VERSION#* }
             OPENSSL_VERSION=${OPENSSL_VERSION%%[\ -]*}
             ;;
+        *) : ;;
     esac
 
     IFS='.' read -r MAJOR1 MAJOR2 MINOR <<EOF

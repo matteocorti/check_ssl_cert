@@ -537,6 +537,7 @@ supportsProxyStartTLS() {
                 fail "STARTTLS over HTTP CONNECT is unavailable"
                 return 1
                 ;;
+            *) : ;;
         esac
     fi
     return 0
@@ -791,6 +792,7 @@ assertConnectionFailure() {
                 return 0
             fi
             ;;
+        *) : ;;
     esac
     assertContains "wrong error message: $1" "$1" "Cannot connect"
 }
