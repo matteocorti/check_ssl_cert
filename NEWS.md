@@ -1,6 +1,9 @@
 # News
 
 * Unreleased
+  * Fixed organization matching when LibreSSL prints an empty certificate subject.
+  * Improved proxy integration tests for older TLS clients and intermittent OCSP responder failures.
+  * Updated Bash completion for command-line options, protocols, fingerprint algorithms and IP versions.
   * Fixed DNSSEC checks on Solaris and updated integration test dependencies on macOS, OpenBSD, Solaris and OmniOS.
   * Fixed IPv4 checks on minimal systems without `ip` or `ifconfig`.
   * Integration tests with and without a proxy now cover the same systems, shells and TLS libraries as the unit tests.

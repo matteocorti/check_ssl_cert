@@ -1856,8 +1856,9 @@ extract_cert_attribute() {
         echo "${cert_content}" | "${OPENSSL}" x509 -noout -issuer_hash
         ;;
     org)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
-        parse_subject "O" "${cert_subject}"
+        # Some LibreSSL versions print an empty subject with utf8 alone.
+        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt sep_multiline,utf8,esc_ctrl -noout -subject)
+        printf '%s\n' "${cert_subject}" | sed -n 's/^[[:space:]]*O[ ]*=[ ]*//p' | head -n 1
         ;;
     org_unit)
         cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)

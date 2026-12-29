@@ -617,6 +617,11 @@ To run one workflow manually, choose the corresponding command.
 * Through Tinyproxy — `gh workflow run integration_tests_with_proxy.yml --ref master`
 
 Each proxy job checks access to Tinyproxy before starting the suite.
+The IMAP and SMTP STARTTLS cases require a TLS client that establishes
+the HTTP CONNECT tunnel before starting the mail protocol. The proxy suite
+skips these three cases on LibreSSL and OpenSSL 1.1.1. IMAPS, POP3S and
+SMTPS still run. Selected proxy transport tests use `--ignore-ocsp-errors`
+so an unreachable OCSP responder does not fail an unrelated protocol check.
 
 On macOS, use Homebrew OpenSSL 3 and Nmap for integration tests
 (`brew install openssl@3 nmap` and `export PATH="$(brew --prefix openssl@3)/bin:$PATH"`).

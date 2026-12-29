@@ -1,5 +1,16 @@
 ## Unreleased
 
+Organization checks now read UTF-8 names on LibreSSL even when the default
+subject output is empty. Bash completion includes `--fingerprint-alg`,
+`--ignore-dh`, `--ignore-ssl-labs-errors`, `--nmap-with-proxy` and the
+`bareos`, `h3` and `tls` protocols.
+
+Proxy integration tests use a local certificate for the UTF-8 organization
+check and a SIPS endpoint that accepts clients without certificates.
+LibreSSL and OpenSSL 1.1.1 skip three STARTTLS cases through HTTP CONNECT.
+Selected transport tests tolerate OCSP query errors. The plugin's default
+revocation policy is unchanged.
+
 DNSSEC checks now work with Solaris grep. macOS integration tests
 use OpenSSL 3 and Nmap. OpenBSD, Solaris and OmniOS integration tests
 load Date::Parse from the test workspace. Solaris and OmniOS use

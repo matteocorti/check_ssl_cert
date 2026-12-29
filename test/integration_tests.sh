@@ -98,8 +98,9 @@ createSelfSignedCertificate() {
     create_temporary_test_file
     CERTIFICATE=${TEMPFILE}
 
-    cat <<'EOT' >"${CONFIGURATION}"
+    cat <<EOT >"${CONFIGURATION}"
 [ req ]
+utf8 = yes
 default_bits = 2048
 
 prompt = no
@@ -110,7 +111,7 @@ req_extensions = v3_req
 countryName=CH
 stateOrProvinceName=ZH
 localityName=Zurich
-organizationName=Matteo Corti
+organizationName=${2:-Matteo Corti}
 organizationalUnitName=None
 commonName=localhost
 emailAddress=matteo@corti.li
@@ -172,7 +173,15 @@ oneTimeSetUp() {
     if [ -z "${OPENSSL}" ]; then
         OPENSSL=$(command -v openssl) # needed by openssl_version
     fi
-    "${OPENSSL}" version
+    TLS_VERSION=$("${OPENSSL}" version)
+    echo "${TLS_VERSION}"
+
+    # Transport tests should still check revocation, but a proxy failing to
+    # reach an OCSP responder is independent of the protocol under test.
+    TRANSPORT_OPTIONS=${TEST_DEBUG}
+    if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ]; then
+        TRANSPORT_OPTIONS="${TRANSPORT_OPTIONS} --ignore-ocsp-errors"
+    fi
 
     if [ -z "${GREP_BIN}" ]; then
         GREP_BIN=$(command -v grep) # needed by openssl_version
@@ -379,7 +388,7 @@ testLetsEncrypt() {
 
 testFileAndAltNames() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --match corti.li --match matteocorti.ch
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --match corti.li --match matteocorti.ch
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -426,7 +435,7 @@ testWildCardCaseInsensitive() {
 testRootIssuer() {
     # Only the intermediate in this fixture is issued by ISRG Root X1.
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --issuer 'ISRG Root X1' \
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --file corti.li.pem --issuer 'ISRG Root X1' \
         --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
@@ -457,7 +466,7 @@ testAltNames() {
 #Do not require to match Alternative Name if CN already matched
 testWildcardAltNames1() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H maps.google.com --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H maps.google.com --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -516,35 +525,54 @@ testMultipleAltNamesFailIPTwo() {
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 }
 
+# Older s_client implementations wait for the server greeting before
+# establishing the HTTP CONNECT tunnel. Neither side can proceed.
+supportsProxyStartTLS() {
+    if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ]; then
+        case "${TLS_VERSION}" in
+            LibreSSL* | "OpenSSL 1.1.1"*)
+                echo "Skipping STARTTLS through HTTP CONNECT with ${TLS_VERSION}"
+                startSkipping
+                # shUnit2 counts a skip only when an assertion is reached.
+                fail "STARTTLS over HTTP CONNECT is unavailable"
+                return 1
+                ;;
+        esac
+    fi
+    return 0
+}
+
 testIMAP() {
+    supportsProxyStartTLS || return 0
     # minimal critical and warning as they renew pretty late
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H imap.gmx.com --port 143 --timeout 30 --protocol imap --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H imap.gmx.com --port 143 --timeout 30 --protocol imap --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testIMAPS() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H imap.gmail.com --port 993 --timeout 30 --protocol imaps --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H imap.gmail.com --port 993 --timeout 30 --protocol imaps --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testPOP3S() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H pop.gmail.com --port 995 --timeout 30 --protocol pop3s --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H pop.gmail.com --port 995 --timeout 30 --protocol pop3s --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testSMTP() {
+    supportsProxyStartTLS || return 0
     SMTP_HOST=smtp.gmail.com
     if ! command -v nc >/dev/null 2>&1; then
         echo "Skipping SMTP check because nc is unavailable"
     elif nc -zw1 "${SMTP_HOST}" 25; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 25 --timeout 60 --ignore-exp
+        ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 25 --timeout 60 --ignore-exp
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -553,15 +581,16 @@ testSMTP() {
 }
 
 testSMTPSubmbission() {
+    supportsProxyStartTLS || return 0
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 587 --timeout 60 --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 587 --timeout 60 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testSMTPS() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtps --port 465 --timeout 60 --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtps --port 465 --timeout 60 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -574,7 +603,7 @@ testIPv4() {
     fi
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com -4 --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H www.google.com -4 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -750,6 +779,18 @@ testCertificateWithEmptySubject() {
 }
 
 # see #449
+assertConnectionFailure() {
+    # LibreSSL reports EOF without a peer certificate for Tinyproxy's 500.
+    case "${TLS_VERSION}" in
+        LibreSSL*)
+            if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ] && printf '%s\n' "$1" | grep -q 'No certificate returned'; then
+                return 0
+            fi
+            ;;
+    esac
+    assertContains "wrong error message: $1" "$1" "Cannot connect"
+}
+
 testNotExistingHosts() {
 
     if [ -n "${NSLOOKUP_BIN}" ]; then
@@ -764,7 +805,7 @@ testNotExistingHosts() {
         OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host nonexistinghostordomain --do-not-resolve)
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
-        assertContains "wrong error message" "${OUTPUT}" "Cannot connect"
+        assertConnectionFailure "${OUTPUT}"
 
         # shellcheck disable=SC2086
         OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host nxdomain.corti.li)
@@ -776,7 +817,7 @@ testNotExistingHosts() {
         OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host nxdomain.corti.li --do-not-resolve)
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
-        assertContains "wrong error message" "${OUTPUT}" "Cannot connect"
+        assertConnectionFailure "${OUTPUT}"
 
     else
 
@@ -1104,26 +1145,25 @@ testOrganizationOK() {
         echo "Skipping test: cannot connect to ${host}:443"
     fi
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H "${host}" -o 'Microsoft Corporation' --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} -H "${host}" -o 'Microsoft Corporation' --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testOrganizationOKUmlaut() {
-    host=zuerich.ch
-    if command -v nmap >/dev/null && ! nmap --unprivileged -Pn -p 443 "${host}" | grep -q '^443.*open'; then
-        startSkipping
-        echo "Skipping test: cannot connect to ${host}:443"
-    fi
+    # Use a known UTF-8 subject independent of live DNS and certificate renewal.
     # yash cannot parse a literal UTF-8 umlaut in the Linux C locale.
     # Decode it only for this check, keeping the script itself ASCII.
     (
+        TEMPORARY_FILES=
+        trap remove_temporary_test_files EXIT
         if [ -n "${YASH_VERSION:-}" ] && [ "$(uname -s)" = Linux ]; then
             export LC_ALL=C.UTF-8
         fi
         organization=$(printf 'Organisation und Informatik der Stadt Z\303\274rich (OIZ)')
+        createSelfSignedCertificate 30 "${organization}" >/dev/null
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H "${host}" -o "${organization}" --ignore-exp
+        ${SCRIPT} ${TEST_DEBUG} -f "${CERTIFICATE}" --selfsigned --allow-empty-san --ignore-sig-alg -o "${organization}"
     )
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
@@ -1238,7 +1278,7 @@ testPurpose() {
 testDNSSECOk() {
     if [ -n "${DIG_BIN}" ]; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TEST_DEBUG} -H switch.ch --ignore-exp --require-dnssec
+        ${SCRIPT} ${TRANSPORT_OPTIONS} -H switch.ch --ignore-exp --require-dnssec
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -1295,7 +1335,7 @@ testConfigurationOK() {
     CONFIGURATION=${TEMPFILE}
     echo "--verbose" >>"${CONFIGURATION}"
     # shellcheck disable=SC2086
-    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct \
+    OUTPUT=$(${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --file corti.li.pem --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct \
         --configuration "${CONFIGURATION}" 2>&1)
     EXIT_CODE=$?
     assertEquals "Configuration check failed: ${OUTPUT}" "${NAGIOS_OK}" "${EXIT_CODE}"
@@ -1349,7 +1389,7 @@ testMQTTS() {
 
 testSIPS() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host sip.pstnhub.microsoft.com --protocol sips --ignore-sct --ignore-ocsp --ignore-incomplete-chain
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --host sip.linphone.org --protocol sips --ignore-sct --ignore-ocsp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -1357,17 +1397,17 @@ testSIPS() {
 testDNS() {
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --host 1.1.1.1 --protocol dns --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --host 1.1.1.1 --protocol dns --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --host 8.8.8.8 --protocol dns --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --host 8.8.8.8 --protocol dns --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --host 129.132.98.12 --protocol dns --ignore-exp
+    ${SCRIPT} ${TRANSPORT_OPTIONS} --host 129.132.98.12 --protocol dns --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
@@ -1384,7 +1424,7 @@ testDNS() {
             echo "IPv6 is working"
 
             # shellcheck disable=SC2086
-            ${SCRIPT} ${TEST_DEBUG} --host 2001:4860:4860::8888 --protocol dns --ignore-exp
+            ${SCRIPT} ${TRANSPORT_OPTIONS} --host 2001:4860:4860::8888 --protocol dns --ignore-exp
             EXIT_CODE=$?
             assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
         fi

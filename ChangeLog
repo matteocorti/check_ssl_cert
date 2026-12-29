@@ -1,5 +1,17 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (extract_cert_attribute): Read the organization
+        from a multiline subject, including UTF-8 names on LibreSSL.
+        * test/integration_tests.sh: Handle LibreSSL proxy diagnostics,
+        isolate transport checks from OCSP query errors, use the test CA
+        bundle for local chains and generate the UTF-8 subject locally.
+        Use sip.linphone.org for SIPS and report unsupported proxy STARTTLS
+        combinations as skips.
+        * check_ssl_cert.completion: Complete missing options, fingerprint
+        algorithms, IP versions and protocols.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document proxy test
+        coverage, organization matching and Bash completion updates.
+
         * .github/workflows/integration_tests_with_proxy.yml: Run proxy
         integration tests on the same systems, shells and TLS builds as
         direct integration tests.
