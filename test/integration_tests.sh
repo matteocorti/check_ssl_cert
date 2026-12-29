@@ -780,10 +780,10 @@ testCertificateWithEmptySubject() {
 
 # see #449
 assertConnectionFailure() {
-    # LibreSSL may see EOF or a broken pipe when Tinyproxy rejects CONNECT.
+    # A rejected CONNECT can surface as EOF, a broken pipe or a poll error in LibreSSL.
     case "${TLS_VERSION}" in
         LibreSSL*)
-            if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ] && printf '%s\n' "$1" | grep -Eq '(No certificate returned|SSL error: write:errno=32)[[:space:]]*$'; then
+            if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ] && printf '%s\n' "$1" | grep -Eq '(No certificate returned|SSL error: (write:errno=32|poll error))[[:space:]]*$'; then
                 return 0
             fi
             ;;

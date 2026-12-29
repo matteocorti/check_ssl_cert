@@ -1,8 +1,11 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
         * test/integration_tests.sh (assertConnectionFailure, testDANE211):
-        Recognize LibreSSL's broken pipe diagnostic for rejected proxy
-        connections and check DNS replies for TLSA 2 1 1 records.
+        Recognize LibreSSL's broken pipe and poll error diagnostics for
+        rejected proxy connections and check DNS replies for TLSA 2 1 1
+        records.
+        * .github/workflows/unit_tests.yml: Show Fedora in both RPM job
+        names even when the integration workflow skips them.
 
         * check_ssl_cert (extract_cert_attribute): Read the organization
         from a multiline subject, including UTF-8 names on LibreSSL.

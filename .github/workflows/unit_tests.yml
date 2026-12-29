@@ -355,7 +355,7 @@ jobs:
     if: ${{ !inputs.integration }}
     # The host should always be linux
     runs-on: ubuntu-latest
-    name: Running RPM tests on ${{ matrix.display_name }}
+    name: Running RPM tests on Fedora
     strategy:
       fail-fast: false
       matrix:
@@ -386,7 +386,7 @@ jobs:
     if: ${{ !inputs.integration }}
     # The host should always be linux
     runs-on: ubuntu-latest
-    name: Running RPM tests without bash completion on ${{ matrix.display_name }}
+    name: Running RPM tests without bash completion on Fedora
     strategy:
       fail-fast: false
       matrix:
