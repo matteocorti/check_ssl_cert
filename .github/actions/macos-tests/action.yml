@@ -29,14 +29,20 @@ runs:
         HOMEBREW_NO_INSTALL_CLEANUP: '1'
         HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
       run: |
-        for formula in openssl@3 nmap; do
-          if ! brew list --versions "$formula" >/dev/null; then
-            brew install --force-bottle "$formula"
-          fi
-        done
-        mkdir -p "$RUNNER_TEMP/integration-bin"
-        ln -s "$(brew --prefix openssl@3)/bin/openssl" "$RUNNER_TEMP/integration-bin/openssl"
-        ln -s "$(brew --prefix nmap)/bin/nmap" "$RUNNER_TEMP/integration-bin/nmap"
+        if ! brew list --versions openssl@3 >/dev/null; then
+          brew install --force-bottle openssl@3
+        fi
+        echo "OPENSSL_BIN=$(brew --prefix openssl@3)/bin" >> "$GITHUB_ENV"
+
+        # The Intel runner has no Nmap bottle. Extract the official package
+        # locally without running its installer or changing system libraries.
+        cd "$RUNNER_TEMP" || exit 1
+        curl -fsSL --retry 3 https://nmap.org/dist/nmap-7.993.dmg -o nmap.dmg
+        echo '960390c3150a913c78aad84ae2b6b7a796aa2a63e0d25a5b3128b6bf4420c24a  nmap.dmg' | shasum -a 256 -c -
+        hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/nmap-disk" nmap.dmg
+        trap 'hdiutil detach "$RUNNER_TEMP/nmap-disk"' EXIT
+        pkgutil --expand-full nmap-disk/nmap-7.993.mpkg nmap-extracted
+        echo "NMAP_RESOURCES=$RUNNER_TEMP/nmap-extracted/nmap.pkg/Payload/nmap.app/Contents/Resources" >> "$GITHUB_ENV"
     - name: Run macOS tests
       shell: bash
       env:
@@ -45,8 +51,10 @@ runs:
       run: |
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
         if [[ "$SUITE" == integration ]]; then
-          export PATH="$RUNNER_TEMP/integration-bin:$PATH"
+          export PATH="$OPENSSL_BIN:$NMAP_RESOURCES/bin:$PATH"
+          export NMAPDIR="$NMAP_RESOURCES/share/nmap"
           nmap --version
+          nmap --script-help ssl-enum-ciphers >/dev/null
           openssl version | grep '^OpenSSL 3'
         fi
         chmod +x ci-shunit2/shunit2

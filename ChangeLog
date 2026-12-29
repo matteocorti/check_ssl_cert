@@ -4,7 +4,8 @@
         integration tests on the same systems, shells and TLS builds as
         direct integration tests.
         * .github/actions/macos-tests/action.yml: Use OpenSSL 3 and Nmap
-        for both integration workflows.
+        for both integration workflows. Extract the checksum-verified Intel
+        Nmap package without requiring Homebrew to build dependencies.
         * README.md, NEWS.md, RELEASE_NOTES.md: Document proxy integration
         coverage and manual runs.
 
