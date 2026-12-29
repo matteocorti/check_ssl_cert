@@ -606,17 +606,25 @@ To run the test suite you will need [shUnit2](https://github.com/kward/shunit2)
 Run ```make test``` to execute the whole test suite.
 
 Run `make integration_tests` locally with proxy variables unset for direct
-connections. The non-proxy integration workflow runs daily at 07:42 UTC.
-To trigger it separately, use `gh workflow run integration_tests.yml --ref master`.
-It shares the unit suite's operating system, shell and TLS matrices and
-requires access to external services.
-On macOS, use Homebrew OpenSSL 3 and Nmap for direct integration tests
+connections. For proxy integration tests, install Tinyproxy, leave loopback
+port 8888 free and run `make integration_tests_with_proxy`.
+
+Both integration workflows run daily at 07:42 UTC and use the same
+operating systems, shells and TLS builds. Both require external services.
+To run one workflow manually, choose the corresponding command.
+
+* Direct connections — `gh workflow run integration_tests.yml --ref master`
+* Through Tinyproxy — `gh workflow run integration_tests_with_proxy.yml --ref master`
+
+Each proxy job checks access to Tinyproxy before starting the suite.
+
+On macOS, use Homebrew OpenSSL 3 and Nmap for integration tests
 (`brew install openssl@3 nmap` and `export PATH="$(brew --prefix openssl@3)/bin:$PATH"`).
 
 For local proxy unit tests, install Tinyproxy and run `make unit_tests_with_proxy`
 with port 8888 available on loopback.
 
-To run only the proxy workflow on GitHub, use
+To run only the proxy unit test workflow on GitHub, use
 `gh workflow run unit_tests_with_proxy.yml --ref master`.
 It shares the regular unit test matrix across Linux, macOS, BSD, Solaris,
 OmniOS, shells and TLS libraries. Each test job checks access to Tinyproxy

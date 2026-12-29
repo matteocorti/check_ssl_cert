@@ -1,5 +1,13 @@
 2026-12-29  Matteo Corti  <matteo@corti.li>
 
+        * .github/workflows/integration_tests_with_proxy.yml: Run proxy
+        integration tests on the same systems, shells and TLS builds as
+        direct integration tests.
+        * .github/actions/macos-tests/action.yml: Use OpenSSL 3 and Nmap
+        for both integration workflows.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document proxy integration
+        coverage and manual runs.
+
         * test/integration_tests.sh (testSIPS): Verify the Microsoft SIPS
         certificate using the test CA bundle across distributions.
         * check_ssl_cert: Parse DNSSEC records without GNU grep -a.

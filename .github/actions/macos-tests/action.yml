@@ -21,8 +21,8 @@ runs:
       if: inputs.proxy == 'true'
       shell: bash
       run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh .github/start-proxy.sh
-    - name: Prepare direct integration dependencies
-      if: inputs.suite == 'integration' && inputs.proxy != 'true'
+    - name: Prepare integration dependencies
+      if: inputs.suite == 'integration'
       shell: bash
       env:
         HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -44,7 +44,7 @@ runs:
         USE_PROXY: ${{ inputs.proxy }}
       run: |
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-        if [[ "$SUITE" == integration && "$USE_PROXY" != true ]]; then
+        if [[ "$SUITE" == integration ]]; then
           export PATH="$RUNNER_TEMP/integration-bin:$PATH"
           nmap --version
           openssl version | grep '^OpenSSL 3'
