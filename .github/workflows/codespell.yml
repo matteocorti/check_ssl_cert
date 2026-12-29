@@ -4,8 +4,6 @@
 name: codespell
 on:
   push:
-    paths-ignore:
-      - varia/**
   pull_request:
 
 jobs:

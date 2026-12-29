@@ -3,23 +3,36 @@ name: Integration tests with proxy
 on:
   push:
     branches:
-      - $default-branch
       - development
       - master
-    paths-ignore:
-      - varia/**
-      - check_ssl_cert.1
-      - '**.md'
-      - utils/prepare_rpm.sh
-      - .github/workflows/publish.yml
+    paths: &test-paths
+      - 'check_ssl_cert'
+      - 'check_ssl_cert.completion'
+      - 'check_ssl_cert.spec'
+      - 'VERSION'
+      - 'GNUmakefile'
+      - 'Makefile'
+      - 'utils/update_citation.sh'
+      - 'test/assertions.sh'
+      - 'test/cabundle.crt'
+      - 'test/corti.li.pem'
+      - '.github/run-tests.sh'
+      - '.github/actions/macos-tests/**'
+      - '.github/workflows/unit_tests.yml'
+      - 'test/integration_tests.sh'
+      - 'test/cert_with_*.crt'
+      - 'test/mosquitto.org.crt'
+      - '.github/start-proxy.sh'
+      - 'test/tinyproxy.conf'
+      - '.github/workflows/integration_tests_with_proxy.yml'
+  pull_request:
+    paths: *test-paths
   schedule:
       # We run the integration tests daily. These tests depend on external hosts and certificates
       # and it's useful to know when something is not working as soon as possible
       #
       # * is a special character in YAML so you have to quote this string
       - cron:  '42 7 * * *'
-  # Run tests for any PRs
-  pull_request:
   workflow_dispatch:
 
 permissions:

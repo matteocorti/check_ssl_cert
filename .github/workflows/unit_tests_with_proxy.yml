@@ -3,17 +3,33 @@ name: Unit tests with proxy
 on:
   push:
     branches:
-      - $default-branch
       - development
       - master
-    paths-ignore:
-      - varia/**
-      - check_ssl_cert.1
-      - '**.md'
-      - utils/prepare_rpm.sh
-      - .github/workflows/publish.yml
-  # Run tests for any PRs
+    paths: &test-paths
+      - 'check_ssl_cert'
+      - 'check_ssl_cert.completion'
+      - 'check_ssl_cert.spec'
+      - 'VERSION'
+      - 'GNUmakefile'
+      - 'Makefile'
+      - 'utils/update_citation.sh'
+      - 'test/assertions.sh'
+      - 'test/cabundle.crt'
+      - 'test/corti.li.pem'
+      - '.github/run-tests.sh'
+      - '.github/actions/macos-tests/**'
+      - '.github/workflows/unit_tests.yml'
+      - 'test/unit_tests.sh'
+      - 'test/*.jks'
+      - 'test/*.cer'
+      - 'test/*.py'
+      - 'test/openssl-test.cnf'
+      - 'test/*chain.pem'
+      - '.github/start-proxy.sh'
+      - 'test/tinyproxy.conf'
+      - '.github/workflows/unit_tests_with_proxy.yml'
   pull_request:
+    paths: *test-paths
   workflow_dispatch:
 
 permissions:

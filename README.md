@@ -607,6 +607,13 @@ When using bash completion with the ```--host``` command line option the cache i
 
 ### Testing
 
+Documentation-only pushes and pull requests run Codespell alone. Changes to
+the plugin, shared test helpers or build inputs run all four test workflows.
+Unit and integration test changes trigger their respective direct and proxy
+suites. Changes to the proxy setup alone trigger only the two proxy suites.
+When adding a test fixture, include its path in the relevant workflows.
+Manual runs and daily integration runs are independent of these filters.
+
 To run the test suite you will need [shUnit2](https://github.com/kward/shunit2)
 
 * Manual install: [github](https://github.com/kward/shunit2)
