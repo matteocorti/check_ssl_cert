@@ -1,5 +1,9 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh (testCheckendFailure): Initialize the client
+        version as main does so LibreSSL can report expiry by exit status
+        alone on macOS and DragonFly BSD.
+
         * .github/workflows/checks.yml: Run ShellCheck and validate both
         source archives once. Share one source archive between Fedora
         RPM builds with and without Bash completion.

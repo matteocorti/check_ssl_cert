@@ -1752,6 +1752,8 @@ testTDSWithoutMemoryBIO() {
 
 # shellcheck disable=SC2034,SC2329,SC2030,SC2317
 testCheckendFailure() (
+    # Match main's initialization. Older LibreSSL reports expiry by status alone.
+    CLIENT_VERSION=$("${OPENSSL}" version) || exit 1
     CHECKEND_BUGGY_CHECKED=1
     unknown() { exit 3; }
     (checkend "$(cat corti.li.pem)" 0)
