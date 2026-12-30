@@ -371,21 +371,16 @@ EOF_ERRORS
 }
 
 testNumericCheck() {
-
-    export UNIT_TEST=1
-
-    for argument in 0 1 01 10 100 0.1 1.1 11.1 0% 10% 100% 0.1% 3.3% 100.0%; do
-        echo "Checking numeric argument: ${argument}"
-        check_numeric_argument "${argument}"
-        assertEquals " check_numeric_argument ${argument}" 1 $?
+    for argument in 0 1 01 08 009 10 100 101 0.1 1.1 11.1 0008.50 0% 10% 100% 0.1% 3.3% 100.0% 000% 009.5% 099.99% 00100.000%; do
+        valid_threshold "${argument}"
+        assertEquals "valid threshold: ${argument}" 0 "$?"
     done
 
-    for argument in a % %1 1.1.1 1%1 120% 100.1% 10%% -1%; do
-        echo "Checking numeric argument: ${argument}"
-        check_numeric_argument "${argument}"
-        assertEquals " check_numeric_argument ${argument}" 0 $?
+    for argument in '' a % %1 1.1.1 1%1 120% 100.1% 10%% -1% .5 1. 1.% 1..2 +1 1e2 ' 1' '1 ' 00101% 0100.0001% 100.00000000000000001% '1
+2'; do
+        valid_threshold "${argument}"
+        assertEquals "invalid threshold: ${argument}" 1 "$?"
     done
-
 }
 
 testHoursUntilNow() {
@@ -1568,12 +1563,9 @@ EOT
 }
 
 testFloatingPointThresholdsWrongUsage() {
-
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H github.com --warning 1.5 --critical 2.5
-    EXIT_CODE=$?
-    assertEquals "expecting error message about --warning is less or equal --critical, but got wrong exit code, " "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
-
+    output=$("${SCRIPT}" --assume-online --do-not-resolve --no-proxy -H corti.li -f corti.li.pem --warning 1.5 --critical 2.5 --ignore-ocsp 2>&1)
+    assertEquals 'reversed fractional thresholds' "${NAGIOS_UNKNOWN}" "$?"
+    assertContains 'threshold order diagnostic' "${output}" '--warning (1.5) is less than --critical (2.5)'
 }
 
 testFailureFormat() {
@@ -2258,7 +2250,6 @@ testExactChainMatches() {
 }
 
 testExpirationArguments() (
-    unset UNIT_TEST
     for args in '--days 30 --warning 31' '--warning 31 --days 30' '--skip-element 0' '--skip-element bad'; do
         # shellcheck disable=SC2086
         result=$(${SCRIPT} -H localhost ${args} 2>&1)
@@ -2438,7 +2429,7 @@ testPercentageThresholdsFromFile() {
     # A 100% threshold must be checked after the certificate's issue time.
     sleep 1
 
-    for thresholds in '20% 10% 0' '100% 10% 1' '100% 100% 2' '20 10% 0' '20% 10 0'; do
+    for thresholds in '0008.5 0007 0' '0020.0% 0010% 0' '20% 10% 0' '100% 10% 1' '100% 100% 2' '20 10% 0' '20% 10 0'; do
         # shellcheck disable=SC2086
         set -- ${thresholds}
         # shellcheck disable=SC2086
@@ -2446,7 +2437,7 @@ testPercentageThresholdsFromFile() {
         EXIT_CODE=$?
         echo "${OUTPUT}"
         assertEquals "file thresholds: ${thresholds}" "$3" "${EXIT_CODE}"
-        if [ "$1:$2" = '20%:10%' ]; then
+        if [ "$1:$2" = '20%:10%' ] || [ "$1:$2" = '0020.0%:0010%' ]; then
             echo "${OUTPUT}" | grep -q ';18[.]00000000;9[.]00000000;;'
             assertEquals 'percentage thresholds use the full 90-day lifetime' 0 $?
         fi
@@ -2475,7 +2466,7 @@ EOF
     assertEquals 'generate test CRL' 0 $?
     # A 100% threshold must be checked after the CRL's issue time.
     sleep 1
-    for thresholds in '20% 10% 0' '100% 100% 2'; do
+    for thresholds in '0008.5 0007 0' '0020.0% 0010% 0' '20% 10% 0' '100% 100% 2'; do
         # shellcheck disable=SC2086
         set -- ${thresholds}
         ${SCRIPT} -f "${CRL_FILE}" --warning "$1" --critical "$2" --ignore-maximum-validity
@@ -2484,8 +2475,7 @@ EOF
 }
 
 testPercentageThresholdsInvalidInput() (
-    unset UNIT_TEST
-    for threshold in '100.1%' '101%' '-1%' '10%%' '%' 'ten%'; do
+    for threshold in '00101%' '1.2.3' '100.1%' '101%' '-1%' '10%%' '%' 'ten%'; do
         for option in --warning --critical --warning-chain --critical-chain; do
             ${SCRIPT} -H localhost "${option}" "${threshold}"
             assertEquals "invalid threshold: ${option} ${threshold}" 3 $? || exit 1

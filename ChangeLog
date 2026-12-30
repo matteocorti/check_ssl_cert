@@ -1,5 +1,11 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (valid_threshold, check_endpoint): Validate
+        thresholds once during option parsing with shell patterns.
+        Check percentage limits exactly and preserve explicit precision.
+        * test/unit_tests.sh: Cover padded, fractional and malformed
+        thresholds and values just above 100%.
+
         * check_ssl_cert (cache_chain, extract_cert_attribute,
         check_endpoint): Keep the leaf cache row in memory and read
         chain rows sequentially instead of invoking awk per attribute.
