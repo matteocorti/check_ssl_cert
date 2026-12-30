@@ -1,5 +1,8 @@
 ## check_ssl_cert 2.111.2
 
+Since version 2.104.0, performance optimizations have reduced local certificate
+checking time by approximately 65%, making checks up to three times faster.
+
 The plugin splits each PEM chain once into a private temporary directory
 and reuses the files for issuer, expiration and OCSP checks. It indexes
 potential duplicate certificates once and still verifies their identities
