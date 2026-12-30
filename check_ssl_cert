@@ -3631,9 +3631,8 @@ fetch_certificate() {
 
     if [ "${RET}" -ne 0 ]; then
 
-        MESSAGE_TMP="$(sed 's/^/SSL error: /' "${ERROR}")"
-
         if [ "${DEBUG}" -gt 0 ]; then
+            MESSAGE_TMP="$(sed 's/^/SSL error: /' "${ERROR}")"
             debuglog "MESSAGE_TMP="
             echo "${MESSAGE_TMP}" | sed 's/^/[DBG]   /'
         fi
@@ -3641,6 +3640,7 @@ fetch_certificate() {
         # openssl verify prints the certificate subject before the actual error.
         # X509 verification errors 66-68 cover weak leaf keys, CA keys and CA digests.
         strength_error=$(sed -n 's/^error 6[678] at [0-9]* depth lookup: *//p' "${ERROR}" | head -n 1)
+        ssl_error=$(classify_ssl_error "${ERROR}")
         if [ -n "${strength_error}" ]; then
             prepend_critical_message "Cannot verify certificate: ${strength_error}"
 
@@ -3649,46 +3649,44 @@ fetch_certificate() {
 
             verboselog "Warning: the server requires a client certificate"
 
-        elif ascii_grep 'nodename[ ]nor[ ]servname[ ]provided,[ ]or[ ]not[ ]known' "${ERROR}" ||
-            ascii_grep 'Name or service not known' "${ERROR}" ||
-            ascii_grep 'connect[ ]argument[ ]or[ ]target[ ]parameter[ ]malformed[ ]or[ ]ambiguous' "${ERROR}"; then
+        elif [ "${ssl_error}" = hostname ]; then
 
             ERROR="${HOST_ADDR} is not a valid hostname"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep '500 Unable to connect' "${ERROR}"; then
+        elif [ "${ssl_error}" = proxy ]; then
 
             # tinyproxy delivers a different error message: harmonize
             ERROR="Cannot connect to ${HOST} on port ${PORT}"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'Connection[ ]refused' "${ERROR}"; then
+        elif [ "${ssl_error}" = refused ]; then
 
             ERROR='Connection refused'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'No route to host' "${ERROR}"; then
+        elif [ "${ssl_error}" = route ]; then
 
             ERROR='No route to host'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'Connection timed out' "${ERROR}"; then
+        elif [ "${ssl_error}" = connect_timeout ]; then
 
             ERROR='OpenSSL connection timed out'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'unable to get local issuer certificate' "${ERROR}"; then
+        elif [ "${ssl_error}" = issuer ]; then
 
             if [ -z "${IGNORE_INCOMPLETE_CHAIN}" ]; then
                 prepend_critical_message 'Error verifying the certificate chain (missing local issuer certificate)'
             fi
 
-        elif ascii_grep 'self[ -]signed certificate' "${ERROR}"; then
+        elif [ "${ssl_error}" = self_signed ]; then
 
             debuglog "self-signed certificate"
 
@@ -3696,74 +3694,74 @@ fetch_certificate() {
                 prepend_critical_message 'Self signed certificate'
             fi
 
-        elif ascii_grep 'quic_do_handshake' "${ERROR}"; then
+        elif [ "${ssl_error}" = quic ]; then
 
             prepend_critical_message 'QUIC not supported'
 
-        elif ascii_grep 'dh[ ]key[ ]too[ ]small' "${ERROR}"; then
+        elif [ "${ssl_error}" = dh ]; then
             if [ -z "${IGNORE_DH}" ]; then
                 prepend_critical_message 'DH with a key too small'
             fi
 
-        elif ascii_grep 'alert[ ]handshake[ ]failure' "${ERROR}"; then
+        elif [ "${ssl_error}" = handshake ]; then
 
             prepend_critical_message 'Handshake failure'
 
-        elif ascii_grep 'wrong[ ]version[ ]number' "${ERROR}"; then
+        elif [ "${ssl_error}" = version ]; then
 
             prepend_critical_message 'No TLS connection possible'
 
-        elif ascii_grep 'tlsv1 alert decode error' "${ERROR}"; then
+        elif [ "${ssl_error}" = decode ]; then
 
             prepend_critical_message 'Error decoding certificate'
 
-        elif ascii_grep 'excessive message size' "${ERROR}"; then
+        elif [ "${ssl_error}" = size ]; then
 
             prepend_critical_message 'Error fetching the certificate (excessive message size)'
 
-        elif ascii_grep 'gethostbyname failure' "${ERROR}"; then
+        elif [ "${ssl_error}" = gethostbyname ]; then
 
             ERROR='Invalid host name'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'Operation[ ]timed[ ]out' "${ERROR}"; then
+        elif [ "${ssl_error}" = timeout ]; then
 
             ERROR='OpenSSL timed out'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'BIO_lookup_ex' "${ERROR}"; then
+        elif [ "${ssl_error}" = lookup ]; then
 
             ERROR='Unknown host'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep 'write:errno=54' "${ERROR}"; then
+        elif [ "${ssl_error}" = reset ]; then
 
             ERROR='No certificate returned (SNI required?)'
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep "Didn't find STARTTLS in server response, trying anyway..." "${ERROR}"; then
+        elif [ "${ssl_error}" = starttls ]; then
 
             ERROR="Didn't find STARTTLS in server response"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep "unsafe legacy renegotiation disabled" "${ERROR}"; then
+        elif [ "${ssl_error}" = renegotiation ]; then
 
             ERROR="The server does not support the Renegotiation Indication Extension"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep "no certificate or crl found" "${ERROR}"; then
+        elif [ "${ssl_error}" = parse ]; then
 
             ERROR="Cannot read or parse the supplied certificate (e.g., root certificate)"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT_CRITICAL ${HOST_NAME}${protocol_tmp}: ${ERROR}"
 
-        elif ascii_grep "Unable to load certificate file" "${ERROR}"; then
+        elif [ "${ssl_error}" = load ]; then
 
             # we handle TDS retried certs differently
             if [ "${HOST}" = 'localhost' ]; then
@@ -3776,32 +3774,31 @@ fetch_certificate() {
                 critical "SSL_CERT_CRITICAL ${HOST}: ${ERROR}"
             fi
 
-        elif ascii_grep "tlsv1 alert protocol version" "${ERROR}"; then
+        elif [ "${ssl_error}" = protocol ]; then
 
             ERROR="Unsupported protocol"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT_CRITICAL ${FILE}: ${ERROR}"
 
-        elif ascii_grep ":error:0A0C0103:SSL" "${ERROR}"; then
+        elif [ "${ssl_error}" = signature ]; then
 
             ERROR="Legacy signature algorithm unsupported or disallowed"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT_CRITICAL ${HOST}: ${ERROR}"
 
-        elif ascii_grep ":ssl_choose_client_version:unsupported" "${ERROR}"; then
+        elif [ "${ssl_error}" = unsupported ]; then
 
             ERROR="Unsupported TLS protocol version"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT_CRITICAL ${HOST}: ${ERROR}"
 
-        elif ascii_grep "unexpected eof while reading" "${ERROR}" ||
-            ascii_grep "ssl handshake failure" "${ERROR}"; then
+        elif [ "${ssl_error}" = tls_handshake ]; then
 
             ERROR="TLS handshake error"
             prepend_critical_message "${ERROR}"
             critical "SSL_CERT_CRITICAL ${HOST_NAME}:${PORT}: ${ERROR}"
 
-        elif ascii_grep "certificate has expired" "${ERROR}"; then
+        elif [ "${ssl_error}" = expired ]; then
 
             if [ -z "${NOEXP}" ]; then
                 ERROR="Certificate has expired"
@@ -3828,7 +3825,7 @@ fetch_certificate() {
 
     else
 
-        if ascii_grep usage "${ERROR}" && [ "${PROTOCOL}" = "ldap" ]; then
+        if [ "${PROTOCOL}" = "ldap" ] && ascii_grep usage "${ERROR}"; then
             critical "it seems that OpenSSL -starttls does not yet support LDAP"
         fi
 
@@ -3879,6 +3876,47 @@ is_pem_crl() {
     ' "$1"
 }
 
+# Scan OpenSSL diagnostics once. The highest-priority match wins even
+# when it appears on a later line. Strip NULs before passing data to awk.
+classify_ssl_error() {
+    [ -s "$1" ] || return 0
+    LC_ALL=C tr -d '\000' <"$1" | LC_ALL=C awk '
+        function choose(priority, name) {
+            if (!best || priority < best) {
+                best = priority
+                result = name
+            }
+        }
+        /nodename nor servname provided, or not known|Name or service not known|connect argument or target parameter malformed or ambiguous/ { choose(1, "hostname") }
+        /500 Unable to connect/ { choose(2, "proxy") }
+        /Connection refused/ { choose(3, "refused") }
+        /No route to host/ { choose(4, "route") }
+        /Connection timed out/ { choose(5, "connect_timeout") }
+        /unable to get local issuer certificate/ { choose(6, "issuer") }
+        /self[ -]signed certificate/ { choose(7, "self_signed") }
+        /quic_do_handshake/ { choose(8, "quic") }
+        /dh key too small/ { choose(9, "dh") }
+        /alert handshake failure/ { choose(10, "handshake") }
+        /wrong version number/ { choose(11, "version") }
+        /tlsv1 alert decode error/ { choose(12, "decode") }
+        /excessive message size/ { choose(13, "size") }
+        /gethostbyname failure/ { choose(14, "gethostbyname") }
+        /Operation timed out/ { choose(15, "timeout") }
+        /BIO_lookup_ex/ { choose(16, "lookup") }
+        /write:errno=54/ { choose(17, "reset") }
+        /Didn\047t find STARTTLS in server response, trying anyway.../ { choose(18, "starttls") }
+        /unsafe legacy renegotiation disabled/ { choose(19, "renegotiation") }
+        /no certificate or crl found/ { choose(20, "parse") }
+        /Unable to load certificate file/ { choose(21, "load") }
+        /tlsv1 alert protocol version/ { choose(22, "protocol") }
+        /:error:0A0C0103:SSL/ { choose(23, "signature") }
+        /:ssl_choose_client_version:unsupported/ { choose(24, "unsupported") }
+        /unexpected eof while reading|ssl handshake failure/ { choose(25, "tls_handshake") }
+        /certificate has expired/ { choose(26, "expired") }
+        END { print result }
+    '
+}
+
 ################################################################################
 # Performs a grep removing the NULL characters first
 #
@@ -3890,6 +3928,7 @@ is_pem_crl() {
 #  $2 file
 #
 ascii_grep() {
+    [ -s "$2" ] || return 1
     LC_ALL=C tr -d '\000' <"$2" | "${GREP_BIN}" -q "$1"
 }
 

@@ -324,6 +324,52 @@ setUp() {
 ##############################################################################
 # Tests
 
+testOpenSSLErrorClassification() {
+    create_temporary_test_file
+    diagnostic_file=${TEMPFILE}
+    assertEquals 'empty diagnostics' '' "$(classify_ssl_error "${diagnostic_file}")"
+    while IFS='|' read -r expected diagnostic; do
+        printf 'prefix: %s\n' "${diagnostic}" >"${diagnostic_file}"
+        assertEquals "${diagnostic}" "${expected}" "$(classify_ssl_error "${diagnostic_file}")"
+    done <<'EOF_ERRORS'
+hostname|nodename nor servname provided, or not known
+hostname|Name or service not known
+hostname|connect argument or target parameter malformed or ambiguous
+proxy|500 Unable to connect
+refused|Connection refused
+route|No route to host
+connect_timeout|Connection timed out
+issuer|unable to get local issuer certificate
+self_signed|self-signed certificate
+quic|quic_do_handshake
+dh|dh key too small
+handshake|alert handshake failure
+version|wrong version number
+decode|tlsv1 alert decode error
+size|excessive message size
+gethostbyname|gethostbyname failure
+timeout|Operation timed out
+lookup|BIO_lookup_ex
+reset|write:errno=54
+starttls|Didn't find STARTTLS in server response, trying anyway...
+renegotiation|unsafe legacy renegotiation disabled
+parse|no certificate or crl found
+load|Unable to load certificate file
+protocol|tlsv1 alert protocol version
+signature|:error:0A0C0103:SSL
+unsupported|:ssl_choose_client_version:unsupported
+tls_handshake|unexpected eof while reading
+tls_handshake|ssl handshake failure
+expired|certificate has expired
+self_signed|self signed certificate
+|unrecognized diagnostic
+EOF_ERRORS
+    printf 'certificate has expired\nConnection\000 refused\n' >"${diagnostic_file}"
+    assertEquals 'priority across lines and embedded NUL' refused "$(classify_ssl_error "${diagnostic_file}")"
+    printf 'Connection refused: Name or service not known\n' >"${diagnostic_file}"
+    assertEquals 'priority within a line' hostname "$(classify_ssl_error "${diagnostic_file}")"
+}
+
 testNumericCheck() {
 
     export UNIT_TEST=1

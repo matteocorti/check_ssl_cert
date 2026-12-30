@@ -1,5 +1,12 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (fetch_certificate, classify_ssl_error,
+        ascii_grep): Classify OpenSSL diagnostics in one pass after
+        removing NUL bytes. Preserve error priority, skip empty inputs
+        and check for LDAP usage errors only with LDAP.
+        * test/unit_tests.sh (testOpenSSLErrorClassification): Cover all
+        patterns, overlapping diagnostics and embedded NUL bytes.
+
         * check_ssl_cert (exec_with_timeout, report_timeout): Report
         elapsed time after timeout and use the singular for one second.
         Keep the expect terminal open across stream redirections.
