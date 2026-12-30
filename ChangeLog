@@ -1,5 +1,10 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (debuglog, verboselog, info): Skip unused
+        timing and issuer formatting and simplify logging.
+        * test/unit_tests.sh: Check log levels, file output and info
+        formatting.
+
         * check_ssl_cert: Extract optional certificate attributes only
         for checks and output modes that need them.
         * test/unit_tests.sh: Verify OpenSSL calls for ordinary checks

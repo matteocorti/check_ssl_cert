@@ -707,24 +707,10 @@ usage() {
 # $2: level (optional default 1)
 debuglog() {
 
-    MESSAGE=$1
-    LEVEL=$2
-
-    DBG_ELAPSED=
-
-    if [ -n "${DEBUG_TIME}" ]; then
-        NOW=$(date +%s)
-        DBG_ELAPSED=$((NOW - DEBUG_TIME))
-        DBG_ELAPSED=$(printf "%04d" "${DBG_ELAPSED}")
-    fi
-
-    if [ -z "${LEVEL}" ]; then
-        #default
-        LEVEL=1
-    fi
-
-    if [ "${LEVEL}" -le "${DEBUG}" ]; then
-        if [ -n "${DBG_ELAPSED}" ]; then
+    if [ "${2:-1}" -le "${DEBUG}" ]; then
+        if [ -n "${DEBUG_TIME}" ]; then
+            NOW=$(date +%s)
+            DBG_ELAPSED=$(printf "%04d" "$((NOW - DEBUG_TIME))")
             echo "${1}" | sed "s/^/[DBG ${DBG_ELAPSED}s] /" >&2
         else
             echo "${1}" | sed "s/^/[DBG] /" >&2
@@ -755,21 +741,16 @@ key_usage_requested() {
 # Prints nicely certificate information
 info() {
 
-    LABEL=$1
-    VALUE=$2
+    [ -n "${INFO}" ] || return 0
 
-    if [ -n "${INFO}" ] && [ -n "${VALUE}" ]; then
-        if [ -n "${INFO_OUTPUT}" ]; then
-            INFO_OUTPUT="${INFO_OUTPUT}$(printf '\n%s\t%s\n' "${LABEL}" "${VALUE}" | expand -t 32)"
-        else
-            INFO_OUTPUT="$(printf '%s\t%s\n' "${LABEL}" "${VALUE}" | expand -t 32)"
-        fi
-    elif [ -n "${INFO}" ]; then
-        if [ -n "${INFO_OUTPUT}" ]; then
-            INFO_OUTPUT="${INFO_OUTPUT}$(printf '\n%s\n' "${LABEL}")"
-        else
-            INFO_OUTPUT="$(printf '%s\n' "${LABEL}")"
-        fi
+    if [ -n "${INFO_OUTPUT}" ]; then
+        INFO_OUTPUT="${INFO_OUTPUT}
+"
+    fi
+    if [ -n "${2:-}" ]; then
+        INFO_OUTPUT="${INFO_OUTPUT}$(printf '%s\t%s\n' "$1" "$2" | expand -t 32)"
+    else
+        INFO_OUTPUT="${INFO_OUTPUT}${1}"
     fi
 
 }
@@ -855,16 +836,8 @@ deprecated() {
 # $2: level (optional default 1)
 verboselog() {
 
-    MESSAGE=$1
-    LEVEL=$2
-
-    if [ -z "${LEVEL}" ]; then
-        #default
-        LEVEL=1
-    fi
-
-    if [ "${LEVEL}" -le "${VERBOSE}" ]; then
-        echo "${MESSAGE}"
+    if [ "${2:-1}" -le "${VERBOSE}" ]; then
+        echo "$1"
     fi
 
 }
@@ -7622,12 +7595,11 @@ EOF
 
             ELEMENT_ISSUER="$(extract_cert_attribute 'issuer' "${CERT_ELEMENT}" | ${GREP_BIN} -E "^(O|CN) ?= ?" | sed 's/^[^=]*=//')"
 
-            MESSAGE="$(echo "${ELEMENT_ISSUER}" | sed 's/^/ELEMENT_ISSUER=/')"
-            debuglog "${MESSAGE}"
-
             ISSUERS="${ISSUERS}${ELEMENT_ISSUER}"
-            MESSAGE="$(echo "${ISSUERS}" | sed 's/^/ISSUERS=/')"
-            debuglog "${MESSAGE}"
+            if [ "${DEBUG}" -gt 0 ] || [ -n "${DEBUG_FILE}" ]; then
+                debuglog "$(echo "${ELEMENT_ISSUER}" | sed 's/^/ELEMENT_ISSUER=/')"
+                debuglog "$(echo "${ISSUERS}" | sed 's/^/ISSUERS=/')"
+            fi
 
             # collect the CA certificates with a P-256 key: the first element is the
             # certificate to be checked and files can contain further non-CA certificates

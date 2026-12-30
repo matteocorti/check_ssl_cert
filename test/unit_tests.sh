@@ -1315,6 +1315,35 @@ DIG
     assertEquals "successful address" 0 "$?"
 }
 
+testLoggingModes() (
+    DEBUG=0
+    DEBUG_FILE=''
+    export DEBUG_TIME=''
+    VERBOSE=0
+    INFO=''
+    INFO_OUTPUT=''
+    assertEquals 'quiet debug' '' "$(debuglog hidden 2>&1)"
+    assertEquals 'quiet verbose' '' "$(verboselog hidden)"
+    info hidden value
+    assertEquals 'quiet info' '' "${INFO_OUTPUT}"
+
+    DEBUG=1
+    VERBOSE=1
+    assertEquals 'default debug level' '[DBG] visible' "$(debuglog visible 2>&1)"
+    assertEquals 'default verbose level' visible "$(verboselog visible)"
+    assertEquals 'verbose level filter' '' "$(verboselog hidden 2)"
+    DEBUG_FILE=$(mktemp "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${DEBUG_FILE}"' EXIT
+    assertEquals 'debug level filter' '' "$(debuglog detailed 2 2>&1)"
+    assertEquals 'file retains filtered messages' detailed "$(cat "${DEBUG_FILE}")"
+
+    export INFO=1
+    info heading
+    info label value
+    info footer
+    assertEquals 'info formatting' "$(printf 'heading\n%-32svalue\nfooter' label)" "${INFO_OUTPUT}"
+)
+
 testLazyCertificateAttributes() (
     stub_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
     trap 'rm -f "${stub_dir}/openssl" "${stub_dir}/calls"; rmdir "${stub_dir}"' EXIT
