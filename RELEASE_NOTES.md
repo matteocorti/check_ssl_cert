@@ -1,5 +1,12 @@
 ## check_ssl_cert 2.111.2
 
+Healthy X.509 certificates now need one expiration check per chain element
+instead of three with the default thresholds. The plugin still distinguishes
+expired certificates from those inside the critical window. Already expired
+certificates can require two extra checks. The plugin also reuses the leaf
+certificate text and reads detailed subject fields only when needed.
+No configuration changes are required.
+
 QUIC checks now accept `--tls1_3` and exclusions of older protocols without
 passing conflicting flags to OpenSSL. This also covers `--all` and
 `--all-local`. Selecting another TLS version, SSL or DTLS, or disabling

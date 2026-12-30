@@ -1849,22 +1849,27 @@ extract_cert_attribute() {
             esac
         fi
     fi
-    if [ -f "${2}" ]; then
-        cert_content="$(cat "${2}")"
-    else
-        cert_content="${2}"
+    cert_content=$2
+    if [ -f "$2" ]; then
+        case "$1" in
+        key_length | version | pub_key_algo | sig_algo | sct | subjectAlternativeName | issuer_uri | issuer_uri_single)
+            # leaf_text reads the cached dump directly when available.
+            if [ -z "${LEAF_TEXT}" ] || [ "$2" != "${CERT}" ]; then
+                cert_content=$(cat "$2")
+            fi
+            ;;
+        *) cert_content=$(cat "$2") ;;
+        esac
     fi
 
     # shellcheck disable=SC2086,SC2016
     case $1 in
     cn)
-        if echo "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject 2>/dev/null | "${GREP_BIN}" -F -q 'CN' >/dev/null; then
-            echo "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject |
-                sed -e "s/^.*[[:space:]]*CN[[:space:]]=[[:space:]]//" -e 's/\/[[:alpha:]][[:alpha:]]*=.*$//' -e "s/,.*//"
-        else
-            echo 'CN unavailable'
-            return 1
-        fi
+        cert_subject=$(printf '%s\n' "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject 2>/dev/null)
+        case "${cert_subject}" in
+        *CN*) printf '%s\n' "${cert_subject}" | sed -e "s/^.*[[:space:]]*CN[[:space:]]=[[:space:]]//" -e 's/\/[[:alpha:]][[:alpha:]]*=.*$//' -e "s/,.*//" ;;
+        *) echo 'CN unavailable'; return 1 ;;
+        esac
         ;;
     subject)
         # the Subject could contain UTF-8 characters
@@ -1898,7 +1903,7 @@ extract_cert_attribute() {
         leaf_text "$2" | "${GREP_BIN}" -F "CA Issuers" | "${GREP_BIN}" -F -i "http" | sed -e "s/^.*CA Issuers - URI://" | tr -d '"!|;${}<>`&'
         ;;
     issuer_uri_single)
-        extract_cert_attribute 'issuer_uri' "${cert_content}" | head -n 1
+        extract_cert_attribute 'issuer_uri' "$2" | head -n 1
         ;;
     issuer_hash)
         echo "${cert_content}" | "${OPENSSL}" x509 -noout -issuer_hash
@@ -1913,7 +1918,7 @@ extract_cert_attribute() {
         parse_subject "OU" "${cert_subject}"
         ;;
     key_length)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | "${GREP_BIN}" 'Public-Key:' | sed -e 's/.*(//' | sed -e 's/).*//'
+        leaf_text "$2" | sed -n '/Public-Key:/s/.*(\([^)]*\)).*/\1/p'
         ;;
     country)
         cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
@@ -1936,37 +1941,21 @@ extract_cert_attribute() {
             sed 's/.*URI://'
         ;;
     version)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | "${GREP_BIN}" Version | head -n 1 | sed 's/.*Version: //'
+        leaf_text "$2" | awk '/Version/ {sub(/^.*Version: /,""); print; exit}'
         ;;
-
-    pub_key_algo)
-
-        # The Signature Algorithm refers to the signature of the certificate created by the issuer
-        # The Public Key Algorithm refers to the public key inside the certificate
-        #
-        #  see https://security.stackexchange.com/questions/141661/whats-the-difference-between-public-key-algorithm-and-signature-algorithm-i
-
-        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -F 'Public Key Algorithm' | sed -n -e '1s/.*: //p')
-
-        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -F 'Signature' | sed -n -e '1s/.*: //p')
-
-        echo "${ALGORITHM} ${PUBLIC_KEY}"
+    pub_key_algo | sig_algo)
+        # Preserve the public key / issuer signature pair used by %SIGALGO%.
+        leaf_text "$2" | awk -v attr="$1" '
+            function value(line) {sub(/^.*: /, "", line); return line}
+            /Public Key Algorithm/ && !pk++ {key = value($0)}
+            /Signature/ && !sig++ {signature = value($0)}
+            /Signature Algorithm/ && !sa++ {algorithm = value($0)}
+            /Public-Key/ && !bits++ {size = value($0)}
+            END {
+                if (attr == "pub_key_algo") print key, signature
+                else print algorithm, size
+            }'
         ;;
-
-    sig_algo)
-
-        # The Signature Algorithm refers to the signature of the certificate created by the issuer
-        # The Public Key Algorithm refers to the public key inside the certificate
-        #
-        #  see https://security.stackexchange.com/questions/141661/whats-the-difference-between-public-key-algorithm-and-signature-algorithm-i
-
-        ALGORITHM=$(leaf_text "$2" | "${GREP_BIN}" -F 'Signature Algorithm' | sed -n -e '1s/.*: //p')
-
-        PUBLIC_KEY=$(leaf_text "$2" | "${GREP_BIN}" -F 'Public-Key' | sed -n -e '1s/.*: //p')
-
-        echo "${ALGORITHM} ${PUBLIC_KEY}"
-        ;;
-
     startdate)
         if [ "${OPENSSL_COMMAND}" = 'crl' ]; then
             echo "${cert_content}" | "${OPENSSL}" crl -noout ${OPENSSL_PARAMS} -lastupdate | sed -e "s/^lastUpdate=//"
@@ -1985,7 +1974,7 @@ extract_cert_attribute() {
             END { exit !(p256 && ca) }'
         ;;
     sct)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
+        leaf_text "$2" | "${GREP_BIN}" -E -q 'SCTs|1\.3\.6\.1\.4\.1\.11129\.2\.4\.2'
         ;;
     subjectAlternativeName)
         leaf_text "$2" |
@@ -2932,6 +2921,27 @@ checkend() {
 
 }
 
+# A certificate valid past the largest enabled threshold also passes all
+# shorter checks. Keep OpenSSL as the authority, including at the boundary.
+classify_expiry() {
+    expiry_state=ok
+    expiry_warning=${ELEM_WARNING_SECONDS:-0}
+    expiry_critical=${ELEM_CRITICAL_SECONDS:-0}
+    if [ -z "${ELEM_WARNING_DAYS}" ]; then expiry_warning=0; fi
+    if [ -z "${ELEM_CRITICAL_DAYS}" ]; then expiry_critical=0; fi
+
+    # Equal or reversed thresholds cannot produce a warning-only result.
+    if [ "${expiry_warning}" -gt "${expiry_critical}" ] && [ "${expiry_warning}" -gt 0 ]; then
+        if checkend "$1" "${expiry_warning}"; then return 0; fi
+        expiry_state=warning
+    fi
+    if [ "${expiry_critical}" -gt 0 ]; then
+        if checkend "$1" "${expiry_critical}"; then return 0; fi
+        expiry_state=critical
+    fi
+    if ! checkend "$1" 0; then expiry_state=expired; fi
+}
+
 ################################################################################
 # Checks cert end date validity
 # Params
@@ -3072,12 +3082,9 @@ check_cert_end_date() {
 
     if [ "${OPENSSL_COMMAND}" = "x509" ]; then
 
-        # x509 certificates (default)
-        # We always check expired certificates
-        debuglog "executing: ${OPENSSL} x509 -noout -checkend 0 on cert element ${el_number} (${element_cn})"
-
-        if ! checkend "${1}" 0; then
-
+        classify_expiry "$1"
+        case "${expiry_state}" in
+        expired)
             if compare "${ELEM_DAYS_VALID}" ">" -1 && compare "${ELEM_DAYS_VALID}" "<" 1; then
                 DAYS_AGO='less than a day ago'
             else
@@ -3098,51 +3105,38 @@ ${CN_EXPIRED_TMP}"
             fi
             add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
             return 2
-        fi
-
-        if [ -n "${ELEM_CRITICAL_DAYS}" ] && [ -n "${ELEM_CRITICAL_SECONDS}" ]; then
-
-            debuglog "executing: ${OPENSSL} x509 -noout -checkend ${ELEM_CRITICAL_SECONDS} on cert element ${el_number} (${element_cn})"
-
-            if ! checkend "${1}" "${ELEM_CRITICAL_SECONDS}"; then
-                debuglog "CRITICAL: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
-                CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
-                if [ -z "${CN_EXPIRED_CRITICAL}" ]; then
-                    CN_EXPIRED_CRITICAL="${CN_EXPIRED_TMP}"
-                else
-                    CN_EXPIRED_CRITICAL="${CN_EXPIRED_CRITICAL}
+            ;;
+        critical)
+            debuglog "CRITICAL: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
+            CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
+            if [ -z "${CN_EXPIRED_CRITICAL}" ]; then
+                CN_EXPIRED_CRITICAL="${CN_EXPIRED_TMP}"
+            else
+                CN_EXPIRED_CRITICAL="${CN_EXPIRED_CRITICAL}
 ${CN_EXPIRED_TMP}"
-                fi
-                if [ -z "${CN}" ]; then
-                    CN='unavailable'
-                fi
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
-                return 2
             fi
-
-        fi
-
-        if [ -n "${ELEM_WARNING_DAYS}" ] && [ -n "${ELEM_WARNING_SECONDS}" ]; then
-
-            debuglog "executing: ${OPENSSL} x509 -noout -checkend ${ELEM_WARNING_SECONDS} on cert element ${el_number}"
-
-            if ! checkend "${1}" "${ELEM_WARNING_SECONDS}"; then
-                debuglog "WARNING: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
-                CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
-                if [ -z "${CN_EXPIRED_WARNING}" ]; then
-                    CN_EXPIRED_WARNING="${CN_EXPIRED_TMP}"
-                else
-                    CN_EXPIRED_WARNING="${CN_EXPIRED_WARNING}
+            if [ -z "${CN}" ]; then
+                CN='unavailable'
+            fi
+            add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 2"
+            return 2
+            ;;
+        warning)
+            debuglog "WARNING: certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
+            CN_EXPIRED_TMP="${element_identity}:${replace_current_message}:${OPENSSL_COMMAND} certificate element ${el_number} (${element_cn}) will expire in ${ELEM_DAYS_VALID} day(s) on ${ELEM_END_DATE}"
+            if [ -z "${CN_EXPIRED_WARNING}" ]; then
+                CN_EXPIRED_WARNING="${CN_EXPIRED_TMP}"
+            else
+                CN_EXPIRED_WARNING="${CN_EXPIRED_WARNING}
 ${CN_EXPIRED_TMP}"
-                fi
-                if [ -z "${CN}" ]; then
-                    CN='unavailable'
-                fi
-                add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 1"
-                return 1
             fi
-
-        fi
+            if [ -z "${CN}" ]; then
+                CN='unavailable'
+            fi
+            add_prometheus_valid_output_line "cert_valid_chain_elem{cn=\"${PROM_CN}\", element=\"${el_number}\"} 1"
+            return 1
+            ;;
+        esac
 
         if [ -n "${NOT_VALID_LONGER_THAN}" ]; then
             debuglog "checking if the certificate is valid longer than ${NOT_VALID_LONGER_THAN} days"
@@ -7500,8 +7494,10 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             fi
         fi
 
-        SUBJECT="$(extract_cert_attribute 'subject' "${CERT}")"
-        debuglog "SUBJECT = ${SUBJECT}"
+        if certificate_details_requested; then
+            SUBJECT="$(extract_cert_attribute 'subject' "${CERT}")"
+            debuglog "SUBJECT = ${SUBJECT}"
+        fi
 
         info "Subject" "${CN}"
 
@@ -7625,7 +7621,7 @@ EOF
 
             # get the organization and common name
 
-            ELEMENT_ISSUER="$(extract_cert_attribute 'issuer' "${CERT_ELEMENT}" | ${GREP_BIN} -E "^(O|CN) ?= ?" | sed 's/^[^=]*=//')"
+            ELEMENT_ISSUER="$(extract_cert_attribute 'issuer' "${CERT_ELEMENT}" | awk '/^(O|CN) ?=/ {sub(/^[^=]*=/, ""); print}')"
 
             ISSUERS="${ISSUERS}${ELEMENT_ISSUER}"
             if [ "${DEBUG}" -gt 0 ] || [ -n "${DEBUG_FILE}" ]; then
@@ -7694,11 +7690,13 @@ EOF
         check_staple
     fi
 
-    PUB_KEY_ALGORITHM="$(extract_cert_attribute 'pub_key_algo' "${CERT}" | sed 's/.*: //')"
+    PUB_KEY_ALGORITHM="$(extract_cert_attribute 'pub_key_algo' "${CERT}")"
     info "Public key algorithm" "${PUB_KEY_ALGORITHM}"
 
-    SIGNATURE_ALGORITHM="$(extract_cert_attribute 'sig_algo' "${CERT}" | sed 's/.*: //')"
-    info "Signature algorithm" "${SIGNATURE_ALGORITHM}"
+    if [ -n "${INFO}" ]; then
+        SIGNATURE_ALGORITHM="$(extract_cert_attribute 'sig_algo' "${CERT}")"
+        info "Signature algorithm" "${SIGNATURE_ALGORITHM}"
+    fi
 
     if [ "${DEBUG}" -ge 1 ]; then
         debuglog "${SUBJECT}"
@@ -7724,8 +7722,8 @@ EOF
     ISSUER_INFO="$(echo ${ISSUERS})"
     info "Issuers" "${ISSUER_INFO}"
 
-    if echo "${PUB_KEY_ALGORITHM}" | "${GREP_BIN}" -F -q "sha1"; then
-
+    case "${PUB_KEY_ALGORITHM}" in
+    *sha1*)
         if [ -n "${NOSIGALG}" ]; then
 
             verboselog "${OPENSSL_COMMAND} Certificate is signed with SHA-1"
@@ -7735,11 +7733,11 @@ EOF
             prepend_critical_message "${OPENSSL_COMMAND} Certificate is signed with SHA-1"
 
         fi
+        ;;
+    esac
 
-    fi
-
-    if echo "${PUB_KEY_ALGORITHM}" | "${GREP_BIN}" -F -qi "md5"; then
-
+    case "${PUB_KEY_ALGORITHM}" in
+    *[mM][dD]5*)
         if [ -n "${NOSIGALG}" ]; then
 
             verboselog "${OPENSSL_COMMAND} Certificate is signed with MD5"
@@ -7749,8 +7747,8 @@ EOF
             prepend_critical_message "${OPENSSL_COMMAND} Certificate is signed with MD5"
 
         fi
-
-    fi
+        ;;
+    esac
 
     ################################################################################
     # Generate the long output
@@ -8467,16 +8465,16 @@ ${WARNING}"
         CERT_ORG="$(extract_cert_attribute 'org' "${CERT}")"
         info "Organization" "${CERT_ORG}"
 
-        CERT_OU="$(extract_cert_attribute 'org_unit' "${CERT}")"
+        CERT_OU="$(parse_subject OU "${SUBJECT}")"
         info "Organizational unit" "${CERT_OU}"
 
-        CERT_COUNTRY="$(extract_cert_attribute 'country' "${CERT}")"
+        CERT_COUNTRY="$(parse_subject C "${SUBJECT}")"
         info "Country" "${CERT_COUNTRY}"
 
-        CERT_STATE="$(extract_cert_attribute 'state' "${CERT}")"
+        CERT_STATE="$(parse_subject ST "${SUBJECT}")"
         info "State or province" "${CERT_STATE}"
 
-        CERT_LOCALITY="$(extract_cert_attribute 'locality' "${CERT}")"
+        CERT_LOCALITY="$(parse_subject L "${SUBJECT}")"
         info "Locality" "${CERT_LOCALITY}"
 
         KEY_LENGTH="$(extract_cert_attribute 'key_length' "${CERT}")"

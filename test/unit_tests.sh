@@ -1359,7 +1359,9 @@ EOF
     "${SCRIPT}" "$@" >/dev/null
     assertEquals 'ordinary file check' 0 "$?"
     grep -E -- ' -(fingerprint|email|ocsp_uri|ext keyUsage)( |$)' "${stub_dir}/calls" >/dev/null
-    assertEquals 'skip optional attributes' 1 "$?"
+    assertEquals 'skip optional attributes' 1 "$?" || exit 1
+    grep -q -- ' -subject -nameopt utf8' "${stub_dir}/calls"
+    assertEquals 'skip detailed subject' 1 "$?" || exit 1
     "${SCRIPT}" "$@" --info >/dev/null
     assertEquals 'detailed file check' 0 "$?"
     for attribute in fingerprint email ocsp_uri; do
@@ -1965,6 +1967,59 @@ testTDSWithoutMemoryBIO() {
     )
     assertEquals "TDS fallback must retrieve the server certificate" 0 "$?"
 }
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testExpiryProbeOrder() (
+    checkend() {
+        probes="${probes:+${probes} }$2"
+        [ "${remaining}" -gt "$2" ]
+    }
+    checkExpiryProbes() {
+        remaining=$1
+        probes=''
+        ELEM_WARNING_DAYS=$2 ELEM_CRITICAL_DAYS=$3 ELEM_WARNING_SECONDS=$2 ELEM_CRITICAL_SECONDS=$3 classify_expiry certificate
+        assertEquals "state at $1 seconds ($2/$3)" "$4" "${expiry_state}" || exit 1
+        assertEquals "probes at $1 seconds ($2/$3)" "$5" "${probes}" || exit 1
+    }
+    checkExpiryProbes 21 20 15 ok 20
+    checkExpiryProbes 20 20 15 warning '20 15'
+    checkExpiryProbes 15 20 15 critical '20 15 0'
+    checkExpiryProbes 0 20 15 expired '20 15 0'
+    checkExpiryProbes 10 20 20 critical '20 0'
+    checkExpiryProbes 10 20 0 warning '20 0'
+    checkExpiryProbes 10 '' 15 critical '15 0'
+    checkExpiryProbes 1 0 0 ok 0
+    checkExpiryProbes -1 0 0 expired 0
+)
+
+# shellcheck disable=SC2034,SC2329,SC2030,SC2317
+testCachedLeafText() (
+    LEAF_TEXT=$(mktemp "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${LEAF_TEXT}"' EXIT
+    CERT=corti.li.pem
+    GREP_BIN=$(command -v grep)
+    cachedAttribute() {
+        OPENSSL=false OPENSSL_COMMAND=x509 extract_cert_attribute "$@"
+    }
+    cat >"${LEAF_TEXT}" <<'EOF_TEXT'
+        Version: 3 (0x2)
+        Signature Algorithm: sha256WithRSAEncryption
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+            CA Issuers - URI:http://issuer.example/ca
+            CT Precertificate SCTs:
+    Signature Algorithm: another
+EOF_TEXT
+    assertEquals 'version' '3 (0x2)' "$(cachedAttribute version "${CERT}")" || exit 1
+    assertEquals 'key length' '2048 bit' "$(cachedAttribute key_length "${CERT}")" || exit 1
+    assertEquals 'public key' 'rsaEncryption sha256WithRSAEncryption' "$(cachedAttribute pub_key_algo "${CERT}")" || exit 1
+    assertEquals 'signature' 'sha256WithRSAEncryption (2048 bit)' "$(cachedAttribute sig_algo "${CERT}")" || exit 1
+    assertEquals 'issuer URI' 'http://issuer.example/ca' "$(cachedAttribute issuer_uri_single "${CERT}")" || exit 1
+    cachedAttribute sct "${CERT}"
+    assertEquals 'leaf SCT' 0 "$?" || exit 1
+    cachedAttribute sct other
+    assertEquals 'never reuse the leaf for another certificate' 1 "$?" || exit 1
+)
 
 # shellcheck disable=SC2034,SC2329,SC2030,SC2317
 testCheckendFailure() (

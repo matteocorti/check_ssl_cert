@@ -1,5 +1,13 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (classify_expiry, check_cert_end_date): Check the
+        largest active threshold first and skip redundant OpenSSL calls.
+        * check_ssl_cert (extract_cert_attribute, check_endpoint): Reuse
+        the leaf text and subject, combine filters and defer detail fields.
+        * test/unit_tests.sh: Check expiry probe order, cache isolation
+        and on-demand attribute extraction.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document the changes.
+
         * test/unit_tests.sh (testHostPatterns): Generate the UTF-8 hostname
         with printf so yash can parse the test suite in the C locale.
 

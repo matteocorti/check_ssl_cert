@@ -490,6 +490,13 @@ chain option. Each threshold accepts whole or fractional days or a percentage
 of the individual certificate's lifetime. The plugin returns `UNKNOWN` if
 the effective warning threshold is lower than the critical threshold.
 
+For X.509 certificates, the plugin checks the largest active threshold
+first. A certificate valid beyond that threshold needs only one OpenSSL
+expiration check, plus a compatibility probe once per run. For a certificate
+inside the critical window, the plugin also checks whether it has already
+expired so the diagnostic stays specific. With both thresholds set to zero,
+it still checks for expiration.
+
 Chain positions keep their original numbers with `--skip-element` and
 `--last-element-only`. A single certificate and a CRL use the standard
 thresholds. Chain overrides leave trust and revocation checks unchanged.
