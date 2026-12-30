@@ -1859,7 +1859,8 @@ testMaximumValidityIgnored() {
 }
 
 testCachedCertificateAttributes() (
-    export OPENSSL_COMMAND=x509 CERT=leaf CHAIN_CACHE=unused
+    OPENSSL_COMMAND=x509
+    export CERT=leaf CHAIN_CACHE=unused
     export chain_element=intermediate
     # Empty distinguished names must not shift dates or serial numbers.
     LEAF_CACHE_ROW=$(printf '\t\tleaf start\tleaf end\t000A')
