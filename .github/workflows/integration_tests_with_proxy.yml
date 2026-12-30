@@ -24,6 +24,7 @@ on:
       - 'test/cert_with_*.crt'
       - 'test/mosquitto.org.crt'
       - '.github/start-proxy.sh'
+      - '.github/run-vm-proxy.sh'
       - 'test/tinyproxy.conf'
       - '.github/workflows/integration_tests_with_proxy.yml'
   pull_request:

@@ -168,14 +168,7 @@ jobs:
         if: inputs.proxy && matrix.vm != ''
         env:
           VM: ${{ matrix.vm }}
-        run: |
-          ssh -o BatchMode=yes -o ExitOnForwardFailure=yes \
-            -R 127.0.0.1:8888:127.0.0.1:8888 "$VM" "cd '$GITHUB_WORKSPACE' && /bin/sh -s" <<'EOF'
-          case "$(uname -s)" in
-            SunOS) export PATH="/usr/xpg4/bin:/usr/bin:/usr/sbin:/opt/csw/bin:/opt/csw/sbin:/usr/gnu/bin:$PATH" ;;
-          esac
-          /bin/sh ci-tests.sh "${{ env.TEST_SUITE }}" true
-          EOF
+        run: bash .github/run-vm-proxy.sh
 
       - name: Test on Rocky Linux
         if: matrix.os == 'Rocky Linux'

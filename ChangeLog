@@ -1,5 +1,11 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * .github/run-vm-proxy.sh, .github/workflows/unit_tests.yml:
+        Separate reverse forwarding from the VM test session. Log
+        startup, guest completion, SSH return and tunnel cleanup.
+        * .github/workflows/{unit,integration}_tests_with_proxy.yml:
+        Run proxy tests when the tunnel helper changes.
+
         * check_ssl_cert (hours_until, compute_leaf_lifetime): Detect
         word size once per run and reuse parsed leaf timestamps within
         each endpoint. Keep relative expiration and OCSP checks current.
