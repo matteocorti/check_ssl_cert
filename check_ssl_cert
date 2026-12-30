@@ -2195,11 +2195,21 @@ check_required_prog() {
 }
 
 ################################################################################
+# Shared by issuer conversion and verification, including cache hits.
+ensure_issuer_scratch_file() {
+    if [ -z "${ISSUER_CERT_TMP2}" ]; then
+        create_temporary_file
+        ISSUER_CERT_TMP2=${TEMPFILE}
+    fi
+}
+
+################################################################################
 # Check only the first certificate, which is what openssl ocsp -issuer uses.
 # Trust it only for this signature check, even if it is an intermediate CA.
 # This does not change the trust store used to verify the server chain.
 issuer_matches() {
     [ "$("${OPENSSL}" x509 -in "$1" -noout -subject_hash 2>/dev/null)" = "${ISSUER_HASH}" ] || return 1
+    ensure_issuer_scratch_file
     # ksh93 pipelines can use sockets that cannot be reopened via /dev/stdin.
     # verify -trusted needs a filename containing only the first certificate.
     # The issuer conversion scratch file is free once the candidate is decoded.
@@ -2250,6 +2260,10 @@ fetch_issuer_cert() {
             continue
         fi
 
+        if [ -z "${ISSUER_CERT_TMP}" ]; then
+            create_temporary_file
+            ISSUER_CERT_TMP=${TEMPFILE}
+        fi
         debuglog "Fetching issuer certificate ${ELEMENT_ISSUER_URI} to ${ISSUER_CERT_TMP}"
 
         # The CA host may not support the address family or transport selected for the endpoint.
@@ -2272,6 +2286,7 @@ fetch_issuer_cert() {
 
         # Normalize DER certificates and PEM or DER PKCS #7 responses.
         if ! "${GREP_BIN}" -q -- '-----BEGIN CERTIFICATE-----' "${ISSUER_CERT_TMP}"; then
+            ensure_issuer_scratch_file
             cp "${ISSUER_CERT_TMP}" "${ISSUER_CERT_TMP2}" || continue
             if "${GREP_BIN}" -q -- '-----BEGIN PKCS7-----' "${ISSUER_CERT_TMP2}"; then
                 PKCS7_INFORM=PEM
@@ -2539,6 +2554,10 @@ check_crl() {
             debuglog "Using cached CRL ${CRL_CACHE_FILE}"
             CRL_PEM=${CRL_CACHE_FILE}
         else
+            if [ -z "${CRL_TMP}" ]; then
+                create_temporary_file
+                CRL_TMP=${TEMPFILE}
+            fi
             debuglog "CRL: fetching CRL ${CRL_URI} to ${CRL_TMP}"
 
             TIMEOUT_REASON="fetching CRL"
@@ -2564,6 +2583,10 @@ check_crl() {
 
             CRL_PEM=${CRL_TMP}
             if ! "${GREP_BIN}" -q -- '-----BEGIN X509 CRL-----' "${CRL_TMP}"; then
+                if [ -z "${CRL_TMP_PEM}" ]; then
+                    create_temporary_file
+                    CRL_TMP_PEM=${TEMPFILE}
+                fi
                 CRL_PEM=${CRL_TMP_PEM}
                 if ! "${OPENSSL}" crl -inform DER -in "${CRL_TMP}" -out "${CRL_PEM}" 2>/dev/null; then
                     if [ -n "${REQUIRE_CRL}" ]; then
@@ -7199,15 +7222,11 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     create_temporary_file
     ERROR=${TEMPFILE}
 
-    create_temporary_file
-    CRL_TMP=${TEMPFILE}
-    create_temporary_file
-    CRL_TMP_PEM=${TEMPFILE}
-
-    create_temporary_file
-    ISSUER_CERT_TMP=${TEMPFILE}
-    create_temporary_file
-    ISSUER_CERT_TMP2=${TEMPFILE}
+    # Allocate revocation files on first use and reuse them within this endpoint.
+    CRL_TMP=
+    CRL_TMP_PEM=
+    ISSUER_CERT_TMP=
+    ISSUER_CERT_TMP2=
 
     if [ -n "${REQUIRE_OCSP_STAPLING}" ]; then
         create_temporary_file

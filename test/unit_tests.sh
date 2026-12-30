@@ -708,10 +708,6 @@ testMultipleOCSPIssuers() {
     OLD_CA=${TEMPFILE}
     # A renewed CA can have the same subject name but a different signing key.
     "${OPENSSL}" req -config ./openssl-test.cnf -extensions test_ca -new -x509 -key "${ROOT_KEY}" -subj '/CN=test-intermediate' -days 90 -out "${OLD_CA}"
-    create_temporary_test_file
-    ISSUER_CERT_TMP=${TEMPFILE}
-    create_temporary_test_file
-    ISSUER_CERT_TMP2=${TEMPFILE}
 
     cat >>"${EXTENSIONS}" <<'EOF'
 authorityInfoAccess = caIssuers;URI:http://ca.example.org/old,caIssuers;URI:http://ca.example.org/bad,caIssuers;URI:http://ca.example.org/valid,caIssuers;URI:http://ca.example.org/unused
@@ -733,8 +729,16 @@ EOF
         ISSUER_HASH=$(extract_cert_attribute issuer_hash "${LEAF}")
         ISSUER_CERT_CACHE=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
         cached="${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-        trap 'rm -f "${cached}"; rmdir "${ISSUER_CERT_CACHE}"' EXIT
-        cp "${OLD_CA}" "${cached}"
+        TMPDIR=${ISSUER_CERT_CACHE}
+        MKTEMP=1
+        ISSUER_CERT_TMP=
+        ISSUER_CERT_TMP2=
+        trap 'rm -f "${cached}" "${TMPDIR}"/check_ssl_cert.*; rmdir "${ISSUER_CERT_CACHE}"' EXIT
+        if [ "${scenario}" = cached ]; then
+            cp "${INTERMEDIATE}" "${cached}"
+        else
+            cp "${OLD_CA}" "${cached}"
+        fi
         exec_with_timeout() {
             # The CA may require another address family or transport (#591, #599).
             for url in "$@"; do
@@ -760,11 +764,14 @@ EOF
         }
         prepend_critical_message() { echo "$1"; }
         fetch_issuer_cert
-        if [ "${scenario}" = valid ]; then
+        if [ "${scenario}" = cached ]; then
+            [ "${ISSUER_CERT}" = "${cached}" ] && [ -s "${ISSUER_CERT_TMP2}" ] && [ -z "${ISSUER_CERT_TMP}" ] && echo verified
+        elif [ "${scenario}" = valid ]; then
             cmp -s "${ISSUER_CERT}" "${INTERMEDIATE}" && cmp -s "${cached}" "${INTERMEDIATE}" && echo matched
         fi
     )
 
+    assertEquals "verify cached issuer without a download file" verified "$(runIssuerCheck cached)"
     assertEquals "use and cache the matching issuer" matched "$(runIssuerCheck valid)"
     assertEquals "IPv6 endpoint with IPv4-only CA" matched "$(runIssuerCheck valid '' -6)"
     assertEquals "IPv4 endpoint with IPv6-only CA" matched "$(runIssuerCheck valid '' -4 'test agent')"

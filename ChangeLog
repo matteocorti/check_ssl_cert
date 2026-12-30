@@ -1,5 +1,10 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert: Allocate issuer and CRL temporary files on
+        first use and reuse them across chain elements.
+        * test/unit_tests.sh: Verify cached issuers without allocating
+        an issuer download file.
+
         * check_ssl_cert (debuglog, verboselog, info): Skip unused
         timing and issuer formatting and simplify logging.
         * test/unit_tests.sh: Check log levels, file output and info
