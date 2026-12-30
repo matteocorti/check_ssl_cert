@@ -1,5 +1,10 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert: Extract optional certificate attributes only
+        for checks and output modes that need them.
+        * test/unit_tests.sh: Verify OpenSSL calls for ordinary checks
+        and --info.
+
         * check_ssl_cert (fetch_certificate, classify_ssl_error,
         ascii_grep): Classify OpenSSL diagnostics in one pass after
         removing NUL bytes. Preserve error priority, skip empty inputs

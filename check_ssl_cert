@@ -743,6 +743,14 @@ debuglog() {
 
 }
 
+certificate_details_requested() {
+    [ -n "${INFO}${DEBUG_FILE}" ] || [ "${DEBUG}" -gt 0 ]
+}
+
+key_usage_requested() {
+    certificate_details_requested || [ -n "${REQUIRE_PURPOSE}${REQUIRE_PURPOSE_CRITICAL}" ]
+}
+
 ##############################################################################
 # Prints nicely certificate information
 info() {
@@ -5282,7 +5290,9 @@ check_all_addresses() {
     set -- ${all_addresses}
     if [ "$#" -gt 1 ]; then
         load_client_help
-        load_x509_help
+        if key_usage_requested; then
+            load_x509_help
+        fi
         if [ -n "${OCSP}" ]; then
             load_verify_help
             if [ -z "${REQUIRE_OCSP}" ]; then
@@ -7494,18 +7504,24 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         debuglog "SERIAL = ${SERIAL}"
         info "Serial Number" "${SERIAL}"
 
-        X509_VERSION="$(extract_cert_attribute 'version' "${CERT}")"
-        debuglog "X509_VERSION = ${X509_VERSION}"
-        info "X.509 version" "${X509_VERSION}"
+        if certificate_details_requested; then
+            X509_VERSION="$(extract_cert_attribute 'version' "${CERT}")"
+            debuglog "X509_VERSION = ${X509_VERSION}"
+            info "X.509 version" "${X509_VERSION}"
+        fi
 
-        FINGERPRINT="$(extract_cert_attribute 'fingerprint' "${CERT}")"
-        debuglog "FINGERPRINT = ${FINGERPRINT}"
+        if certificate_details_requested || [ -n "${FINGERPRINT_LOCK}" ]; then
+            FINGERPRINT="$(extract_cert_attribute 'fingerprint' "${CERT}")"
+            debuglog "FINGERPRINT = ${FINGERPRINT}"
+        fi
 
-        FINGERPRINT_INFO="$(echo "${FINGERPRINT}" | sed 's/Fingerprint=//')"
-        info "Fingerprint" "${FINGERPRINT_INFO}"
+        if [ -n "${INFO}" ]; then
+            FINGERPRINT_INFO="$(echo "${FINGERPRINT}" | sed 's/Fingerprint=//')"
+            info "Fingerprint" "${FINGERPRINT_INFO}"
+        fi
 
         # only works with -ext
-        if check_x509_option '-ext'; then
+        if key_usage_requested && check_x509_option '-ext'; then
 
             KEY_USAGE="$(extract_cert_attribute 'keyUsage' "${CERT}")"
 
@@ -7546,15 +7562,16 @@ EOF
 
         fi
 
-        # TO DO: we just take the first result: a loop over all the hosts should
-        # be implemented (I just need an example to be able to test)
-        OCSP_URI="$(extract_cert_attribute 'oscp_uri_single' "${CERT}")"
-        debuglog "OCSP_URI = ${OCSP_URI}"
+        # Revocation checks read all URIs separately for each chain element.
+        if certificate_details_requested; then
+            OCSP_URI="$(extract_cert_attribute 'oscp_uri_single' "${CERT}")"
+            debuglog "OCSP_URI = ${OCSP_URI}"
 
-        if [ -n "${OCSP_URI}" ]; then
-            info "Revocation information" "OCSP: ${OCSP_URI}"
-        else
-            info "No revocation information"
+            if [ -n "${OCSP_URI}" ]; then
+                info "Revocation information" "OCSP: ${OCSP_URI}"
+            else
+                info "No revocation information"
+            fi
         fi
 
         # Extract the issuers
@@ -7664,8 +7681,10 @@ EOF
     debuglog 'ISSUERS = '
     debuglog "${ISSUERS}"
 
-    # we just consider the first HTTP(S) URI
-    ISSUER_URI="$(extract_cert_attribute 'issuer_uri_single' "${CERT}")"
+    if certificate_details_requested; then
+        # we just consider the first HTTP(S) URI
+        ISSUER_URI="$(extract_cert_attribute 'issuer_uri_single' "${CERT}")"
+    fi
 
     if [ -n "${REQUIRE_OCSP_STAPLING}" ]; then
         check_staple
@@ -8427,7 +8446,7 @@ ${WARNING}"
 
     fi
 
-    if [ "${OPENSSL_COMMAND}" != 'crl' ]; then
+    if [ "${OPENSSL_COMMAND}" != 'crl' ] && { certificate_details_requested || [ -n "${ADDR}" ]; }; then
         EMAIL="$(extract_cert_attribute 'email' "${CERT}")"
         debuglog "EMAIL = ${EMAIL}"
 

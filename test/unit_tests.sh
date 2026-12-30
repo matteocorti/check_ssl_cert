@@ -1230,7 +1230,7 @@ EOF
             [ "${OCSP_HELP}" = ' -header key=value' ] || exit 1
             echo "checked ${RESOLVE}"
         }
-        OPENSSL="${probe_client}" main -4 --no-proxy --all-addresses -H test.example --dig-bin "${probe_resolver}"
+        OPENSSL="${probe_client}" main -4 --info --no-proxy --all-addresses -H test.example --dig-bin "${probe_resolver}"
     )
     assertEquals 'both endpoints support the requested options' 0 "$?"
     for probe in 's_client -help' 's_client not_a_real_option' 'x509 -help' 'verify -help' 'ocsp -help' 'version '; do
@@ -1314,6 +1314,29 @@ DIG
     output=$(runAddressCheck -4)
     assertEquals "successful address" 0 "$?"
 }
+
+testLazyCertificateAttributes() (
+    stub_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${stub_dir}/openssl" "${stub_dir}/calls"; rmdir "${stub_dir}"' EXIT
+    export REAL_OPENSSL="${OPENSSL}"
+    cat >"${stub_dir}/openssl" <<'EOF'
+#!/bin/sh
+echo "$*" >>"${0%/*}/calls"
+exec "${REAL_OPENSSL}" "$@"
+EOF
+    chmod +x "${stub_dir}/openssl"
+    set -- --openssl "${stub_dir}/openssl" --assume-online --do-not-resolve --no-proxy -H corti.li -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct
+    "${SCRIPT}" "$@" >/dev/null
+    assertEquals 'ordinary file check' 0 "$?"
+    grep -E -- ' -(fingerprint|email|ocsp_uri|ext keyUsage)( |$)' "${stub_dir}/calls" >/dev/null
+    assertEquals 'skip optional attributes' 1 "$?"
+    "${SCRIPT}" "$@" --info >/dev/null
+    assertEquals 'detailed file check' 0 "$?"
+    for attribute in fingerprint email ocsp_uri; do
+        grep -q -- " -${attribute}" "${stub_dir}/calls"
+        assertEquals "info requests ${attribute}" 0 "$?"
+    done
+)
 
 testNoNmapDNSLookup() (
     stub_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
