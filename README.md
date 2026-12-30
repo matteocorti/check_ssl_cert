@@ -507,6 +507,13 @@ cleanup. The original position of each certificate determines its filename
 and its place in the report. Repeated subject and issuer names only identify
 candidates for duplicate checks.
 
+OpenSSL reads the split files directly for expiry and revocation checks.
+The plugin reuses cached issuer names when it can separate their fields
+unambiguously. For quoted, escaped or multi-valued names it asks OpenSSL
+to print each field on a separate line. Ordinary offline checks skip TLS
+client probes. The plugin looks for timeout tools when it first needs to
+run a command with a time limit.
+
 Reported validity intervals for a chain use one reference time. OCSP and
 CRL freshness checks and execution timeouts use independent clock readings.
 Integer hour and day conversions use shell arithmetic on 64-bit systems.

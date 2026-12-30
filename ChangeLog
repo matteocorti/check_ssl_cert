@@ -1,3 +1,15 @@
+2026-12-31  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (chain_issuer, openssl_certificate): Reuse cached
+        issuer names and pass split PEM files directly to OpenSSL. Keep
+        multiline issuer parsing for complex distinguished names.
+        * check_ssl_cert (extract_cert_attribute, load_timeout_tools,
+        check_endpoint): Combine SAN and CRL filters and defer optional
+        tool and TLS client checks until needed.
+        * test/unit_tests.sh: Cover cached and complex issuer names, PEM
+        paths with spaces, inline data, SANs and offline client probes.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document the changes.
+
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
         * check_ssl_cert (split_chain, cache_chain): Split PEM chains once

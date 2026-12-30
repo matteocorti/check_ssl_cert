@@ -5,6 +5,12 @@ and reuses the files for issuer, expiration and OCSP checks. It indexes
 potential duplicate certificates once and still verifies their identities
 before suppressing duplicate diagnostics.
 
+OpenSSL now reads the split files directly, including for CRL checks.
+The plugin reuses cached issuer names and falls back to OpenSSL for complex
+names. It also parses subject alternative names and CRL distribution points
+with fewer external commands. Ordinary file checks skip unused TLS client
+and hostname probes. Explicit tool paths are still validated.
+
 Certificate lifetime calculations use a common reference time per endpoint.
 Revocation checks and timeouts continue to read the current clock. Whole
 hours and days use shell arithmetic on 64-bit systems. Fractional calculations

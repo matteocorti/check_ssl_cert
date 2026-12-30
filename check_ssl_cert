@@ -1838,12 +1838,51 @@ cache_chain() {
     fi
 }
 
+# Pass cached files directly to OpenSSL. Some callers also supply inline PEM.
+openssl_certificate() {
+    certificate_input=$1
+    shift
+    if [ -f "${certificate_input}" ]; then
+        "${OPENSSL}" "$@" -in "${certificate_input}"
+    else
+        printf '%s\n' "${certificate_input}" | "${OPENSSL}" "$@"
+    fi
+}
+
+# Read O and CN in their original order. Complex distinguished names need
+# OpenSSL's multiline rendering to disambiguate separators and escapes.
+chain_issuer() {
+    issuer_tab='	'
+    issuer_dn=${1#*"${issuer_tab}"}
+    issuer_dn=${issuer_dn%%"${issuer_tab}"*}
+    case "${issuer_dn}" in
+    *'"'* | *\\* | *'+'* | *[![:print:]]* | /* | '') ;;
+    *)
+        if issuer_names=$(printf '%s\n' "${issuer_dn}" | awk -F ', ' '
+            {
+                for (i=1; i<=NF; i++) {
+                    if ($i !~ /^[[:alnum:]._-]+ = [^,]*$/) exit 1
+                    if ($i ~ /^(O|CN) = /) {
+                        sub(/^[^=]*= /, "", $i)
+                        print $i
+                    }
+                }
+            }'); then
+            printf '%s\n' "${issuer_names}"
+            return
+        fi
+        ;;
+    esac
+    openssl_certificate "$2" x509 -noout -nameopt sep_multiline,utf8,esc_ctrl -issuer |
+        awk 'NR>1 {sub(/^ */, ""); if (/^(O|CN) ?=/) {sub(/^[^=]*=/, ""); print}}'
+}
+
 leaf_text() {
     if [ -n "${LEAF_TEXT}" ] && [ "$1" = "${CERT}" ]; then
         cat "${LEAF_TEXT}"
     else
         # shellcheck disable=SC2086
-        printf '%s\n' "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -text
+        openssl_certificate "$1" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -text
     fi
 }
 
@@ -1890,23 +1929,10 @@ extract_cert_attribute() {
             esac
         fi
     fi
-    cert_content=$2
-    if [ -f "$2" ]; then
-        case "$1" in
-        key_length | version | pub_key_algo | sig_algo | sct | subjectAlternativeName | issuer_uri | issuer_uri_single)
-            # leaf_text reads the cached dump directly when available.
-            if [ -z "${LEAF_TEXT}" ] || [ "$2" != "${CERT}" ]; then
-                cert_content=$(cat "$2")
-            fi
-            ;;
-        *) cert_content=$(cat "$2") ;;
-        esac
-    fi
-
     # shellcheck disable=SC2086,SC2016
     case $1 in
     cn)
-        cert_subject=$(printf '%s\n' "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject 2>/dev/null)
+        cert_subject=$(openssl_certificate "$2" x509 -noout ${OPENSSL_PARAMS} -subject 2>/dev/null)
         case "${cert_subject}" in
         *CN*) printf '%s\n' "${cert_subject}" | sed -e "s/^.*[[:space:]]*CN[[:space:]]=[[:space:]]//" -e 's/\/[[:alpha:]][[:alpha:]]*=.*$//' -e "s/,.*//" ;;
         *) echo 'CN unavailable'; return 1 ;;
@@ -1914,31 +1940,30 @@ extract_cert_attribute() {
         ;;
     subject)
         # the Subject could contain UTF-8 characters
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout ${OPENSSL_PARAMS} -subject -nameopt utf8
+        openssl_certificate "$2" x509 -noout ${OPENSSL_PARAMS} -subject -nameopt utf8
         ;;
     serial)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -serial | sed -e "s/^serial=//"
+        openssl_certificate "$2" x509 -noout -serial | sed -e "s/^serial=//"
         ;;
     fingerprint)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -fingerprint -"${FINGERPRINT_ALG}" | sed -e "s/^${FINGERPRINT_ALG} Fingerprint=//"
+        openssl_certificate "$2" x509 -noout -fingerprint -"${FINGERPRINT_ALG}" | sed -e "s/^${FINGERPRINT_ALG} Fingerprint=//"
         ;;
     oscp_uri)
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -ocsp_uri
+        openssl_certificate "$2" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -ocsp_uri
         ;;
     oscp_uri_single)
-        extract_cert_attribute 'oscp_uri' "${cert_content}" | head -n 1
+        extract_cert_attribute 'oscp_uri' "$2" | head -n 1
         ;;
     hash)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -hash
+        openssl_certificate "$2" x509 -noout -hash
         ;;
     modulus)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -modulus
+        openssl_certificate "$2" x509 -noout -modulus
         ;;
     issuer)
         # see https://unix.stackexchange.com/questions/676776/parse-comma-separated-string-ignoring-commas-between-quotes
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout -nameopt sep_multiline,utf8,esc_ctrl -issuer |
-            tail -n +2 |
-            sed 's/^ *//'
+        openssl_certificate "$2" "${OPENSSL_COMMAND}" -noout -nameopt sep_multiline,utf8,esc_ctrl -issuer |
+            sed '1d;s/^ *//'
         ;;
     issuer_uri)
         leaf_text "$2" | "${GREP_BIN}" -F "CA Issuers" | "${GREP_BIN}" -F -i "http" | sed -e "s/^.*CA Issuers - URI://" | tr -d '"!|;${}<>`&'
@@ -1947,39 +1972,38 @@ extract_cert_attribute() {
         extract_cert_attribute 'issuer_uri' "$2" | head -n 1
         ;;
     issuer_hash)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -issuer_hash
+        openssl_certificate "$2" x509 -noout -issuer_hash
         ;;
     org)
         # Some LibreSSL versions print an empty subject with utf8 alone.
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt sep_multiline,utf8,esc_ctrl -noout -subject)
+        cert_subject=$(openssl_certificate "$2" x509 -nameopt sep_multiline,utf8,esc_ctrl -noout -subject)
         printf '%s\n' "${cert_subject}" | sed -n 's/^[[:space:]]*O[ ]*=[ ]*//p' | head -n 1
         ;;
     org_unit)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
+        cert_subject=$(openssl_certificate "$2" x509 -nameopt utf8 -noout -subject)
         parse_subject "OU" "${cert_subject}"
         ;;
     key_length)
         leaf_text "$2" | sed -n '/Public-Key:/s/.*(\([^)]*\)).*/\1/p'
         ;;
     country)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
+        cert_subject=$(openssl_certificate "$2" x509 -nameopt utf8 -noout -subject)
         parse_subject "C" "${cert_subject}"
         ;;
     state)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
+        cert_subject=$(openssl_certificate "$2" x509 -nameopt utf8 -noout -subject)
         parse_subject "ST" "${cert_subject}"
         ;;
     locality)
-        cert_subject=$(echo "${cert_content}" | "${OPENSSL}" x509 -nameopt utf8 -noout -subject)
+        cert_subject=$(openssl_certificate "$2" x509 -nameopt utf8 -noout -subject)
         parse_subject "L" "${cert_subject}"
         ;;
     email)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -email
+        openssl_certificate "$2" x509 -noout -email
         ;;
     crl_uri)
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -ext crlDistributionPoints 2>/dev/null |
-            "${GREP_BIN}" 'URI:' | head -n 1 |
-            sed 's/.*URI://'
+        openssl_certificate "$2" x509 -noout -ext crlDistributionPoints 2>/dev/null |
+            awk '/URI:/ {sub(/^.*URI:/, ""); print; exit}'
         ;;
     version)
         leaf_text "$2" | awk '/Version/ {sub(/^.*Version: /,""); print; exit}'
@@ -1999,17 +2023,17 @@ extract_cert_attribute() {
         ;;
     startdate)
         if [ "${OPENSSL_COMMAND}" = 'crl' ]; then
-            echo "${cert_content}" | "${OPENSSL}" crl -noout ${OPENSSL_PARAMS} -lastupdate | sed -e "s/^lastUpdate=//"
+            openssl_certificate "$2" crl -noout ${OPENSSL_PARAMS} -lastupdate | sed -e "s/^lastUpdate=//"
         else
-            echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -startdate | sed -e "s/^notBefore=//"
+            openssl_certificate "$2" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} -startdate | sed -e "s/^notBefore=//"
         fi
         ;;
     enddate)
-        echo "${cert_content}" | "${OPENSSL}" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} "${OPENSSL_ENDDATE_OPTION}" | sed -e "s/^notAfter=//" -e "s/^nextUpdate=//"
+        openssl_certificate "$2" "${OPENSSL_COMMAND}" -noout ${OPENSSL_PARAMS} "${OPENSSL_ENDDATE_OPTION}" | sed -e "s/^notAfter=//" -e "s/^nextUpdate=//"
         ;;
     is_p256_ca)
         # Inspect both the public key and basic constraints in one OpenSSL invocation.
-        echo "${cert_content}" | "${OPENSSL}" x509 -noout -text | awk '
+        openssl_certificate "$2" x509 -noout -text | awk '
             /^ *ASN1 OID: *prime256v1 *$/ { p256 = 1 }
             /^ *CA:TRUE/ { ca = 1 }
             END { exit !(p256 && ca) }'
@@ -2019,14 +2043,17 @@ extract_cert_attribute() {
         ;;
     subjectAlternativeName)
         leaf_text "$2" |
-            awk '/509v3 Subject Alternative Name:/ { if (getline > 0) print; exit }' |
-            sed -e "s/DNS://g" |
-            sed -e "s/IP Address://g" |
-            sed -e "s/,//g" |
-            sed -e 's/^ *//'
+            awk '/509v3 Subject Alternative Name:/ {
+                if (getline > 0) {
+                    gsub(/DNS:|IP Address:|,/, "")
+                    sub(/^ */, "")
+                    print
+                }
+                exit
+            }'
         ;;
     keyUsage)
-        KEY_USAGE_TMP=$(echo "${cert_content}" | "${OPENSSL}" x509 -noout -ext keyUsage 2>&1)
+        KEY_USAGE_TMP=$(openssl_certificate "$2" x509 -noout -ext keyUsage 2>&1)
         if echo "${KEY_USAGE_TMP}" | "${GREP_BIN}" -q 'No extensions in certificate'; then
             echo
         else
@@ -2058,6 +2085,27 @@ report_timeout() {
     critical "${SHORTNAME} CRITICAL: ${timeout_message}${TIMEOUT_REASON}"
 }
 
+# Probe only once, preferring timeout over the expect fallback.
+load_timeout_tools() {
+    TIMEOUT_TOOLS_PENDING=''
+    EXPECT=''
+    for timeout_tool in timeout gtimeout; do
+        TIMEOUT_BIN=$(command -v "${timeout_tool}" 2>/dev/null) || continue
+        if [ -x "${TIMEOUT_BIN}" ]; then
+            verboselog "timeout available (${TIMEOUT_BIN})" 2
+            return
+        fi
+    done
+    TIMEOUT_BIN=''
+    EXPECT=$(command -v expect 2>/dev/null) || EXPECT=''
+    if [ -x "${EXPECT}" ]; then
+        verboselog "expect available (${EXPECT})" 2
+    else
+        EXPECT=''
+        verboselog "disabling timeouts" 2
+    fi
+}
+
 ################################################################################
 # Executes command with a timeout
 # Params:
@@ -2068,6 +2116,7 @@ report_timeout() {
 # if ${TIMEOUT_REASON} is set, it is added to the error message
 # Exits CRITICAL on timeout, otherwise returns the command status.
 exec_with_timeout() {
+    if [ -n "${TIMEOUT_TOOLS_PENDING}" ]; then load_timeout_tools; fi
 
     NOW=$(date +%s)
     ELAPSED=$((NOW - START_TIME))
@@ -2573,13 +2622,12 @@ check_crl() {
     fi
 
     debuglog "Checking CRL for element ${el_number}"
-    subject=$(extract_cert_attribute 'subject' "$1")
-    debuglog "Checking CRL for element ${el_number} (${subject})"
+    if [ "${DEBUG}" -gt 0 ] || [ -n "${DEBUG_FILE}" ]; then
+        subject=$(extract_cert_attribute 'subject' "$1")
+        debuglog "Checking CRL for element ${el_number} (${subject})"
+    fi
 
-    create_temporary_file
-    CERT_ELEMENT=${TEMPFILE}
-    debuglog "Storing the chain element in ${CERT_ELEMENT}"
-    echo "${1}" >"${CERT_ELEMENT}"
+    CERT_ELEMENT=$1
 
     # The caller applies the chain selection and revocation limit.
     # If any element is revoked, the certificate should not be trusted
@@ -2717,10 +2765,7 @@ check_ocsp() {
 
     debuglog "Checking OCSP status of element ${el_number}"
 
-    create_temporary_file
-    CERT_ELEMENT=${TEMPFILE}
-    debuglog "Storing the chain element in ${CERT_ELEMENT}"
-    echo "${1}" >"${CERT_ELEMENT}"
+    CERT_ELEMENT=$1
 
     ################################################################################
     # Check revocation via OCSP
@@ -2919,7 +2964,7 @@ checkend() {
 
         CHECKEND_BUGGY_CHECKED=1
 
-        if echo "${1}" | ${OPENSSL} x509 -noout -checkend 2147483647 >/dev/null; then
+        if openssl_certificate "$1" x509 -noout -checkend 2147483647 >/dev/null; then
 
             # exit status 0 but should be 1
 
@@ -2941,7 +2986,7 @@ checkend() {
     # Some OpenSSL versions return success even for expiring certificates.
     # A failed invocation without an expiry verdict is a check error.
     checkend_status=0
-    checkend_output=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -noout -checkend "$2" 2>&1) || checkend_status=$?
+    checkend_output=$(openssl_certificate "$1" x509 -noout -checkend "$2" 2>&1) || checkend_status=$?
     if [ "${checkend_status}" -eq 0 ] && [ -z "${CHECKEND_BUGGY}" ]; then
         return 0
     fi
@@ -3011,7 +3056,7 @@ check_cert_end_date() {
     # provider cannot expose SANs, keep the entries distinct.
     element_identity="position-${el_number}"
     if [ "${OPENSSL_COMMAND}" = x509 ] && list_contains "${DUPLICATE_POSITIONS}" "${el_number}"; then
-        if identity_fields=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -noout -nameopt RFC2253 \
+        if identity_fields=$(openssl_certificate "$1" x509 -noout -nameopt RFC2253 \
             -subject -issuer -pubkey -ext subjectAltName 2>/dev/null) &&
             printf '%s\n' "${identity_fields}" | grep -q 'Subject Alternative Name'; then
             if identity_hash=$(printf '%s\n' "${identity_fields}" | "${OPENSSL}" dgst -sha256); then
@@ -5880,8 +5925,9 @@ run_check() {
             CURL_BIN=${PROG}
 
             debuglog "curl available: ${CURL_BIN}"
-            CURL_BIN_VERSION_TMP="$(${CURL_BIN} --version)"
-            debuglog "${CURL_BIN_VERSION_TMP}"
+            if [ "${DEBUG}" -gt 0 ] || [ -n "${DEBUG_FILE}" ]; then
+                debuglog "$("${CURL_BIN}" --version)"
+            fi
 
         else
             debuglog "curl binary not needed. SSL Labs = ${SSL_LAB_CRIT_ASSESSMENT}, OCSP = ${OCSP}"
@@ -6063,35 +6109,8 @@ run_check() {
         fi
     fi
 
-    # Expect (optional)
-    EXPECT="$(command -v expect 2>/dev/null)"
-    test -x "${EXPECT}" || EXPECT=""
-    if [ -z "${EXPECT}" ]; then
-        verboselog "expect not available" 2
-    else
-        verboselog "expect available (${EXPECT})" 2
-    fi
-
-    # Timeout (optional)
-    TIMEOUT_BIN="$(command -v timeout 2>/dev/null)"
-    test -x "${TIMEOUT_BIN}" || TIMEOUT_BIN=""
-
-    if [ -z "${TIMEOUT_BIN}" ]; then
-        # timeout not available: try with gtimeout
-        TIMEOUT_BIN="$(command -v gtimeout 2>/dev/null)"
-        test -x "${TIMEOUT_BIN}" || TIMEOUT_BIN=""
-    fi
-
-    if [ -z "${TIMEOUT_BIN}" ]; then
-        verboselog "timeout not available" 2
-    else
-
-        verboselog "timeout available (${TIMEOUT_BIN})" 2
-    fi
-
-    if [ -z "${TIMEOUT_BIN}" ] && [ -z "${EXPECT}" ]; then
-        verboselog "disabling timeouts" 2
-    fi
+    # File checks may never run a command requiring a timeout.
+    TIMEOUT_TOOLS_PENDING=1
 
     ##############################################################################
     unset LONG_BIT_TMP
@@ -6365,11 +6384,13 @@ check_endpoint() {
 
     ##############################################################################
     # file
-    if [ -z "${FILE_BIN}" ]; then
-        FILE_BIN='file'
+    if [ -n "${FILE}${FILE_BIN}" ] || [ -f "${ROOT_CA}" ]; then
+        check_required_prog "${FILE_BIN:-file}"
+        FILE_BIN=${PROG}
+        if [ "${DEBUG}" -gt 0 ] || [ -n "${DEBUG_FILE}" ]; then
+            debuglog "file version: $("${FILE_BIN}" --version 2>&1)"
+        fi
     fi
-    check_required_prog "${FILE_BIN}"
-    FILE_BIN=${PROG}
 
     ##############################################################################
     # Python is needed for TDS
@@ -6547,8 +6568,6 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         check_required_prog 'host'
     fi
 
-    check_required_prog 'hostname'
-
     if [ -n "${CRITICAL_DAYS}" ] && [ -n "${WARNING_DAYS}" ] && [ -n "${CRITICAL_SECONDS}" ] && [ -n "${WARNING_SECONDS}" ]; then
 
         # When comparing, always use values in seconds, because values in days might be floating point numbers
@@ -6686,9 +6705,6 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         fi
     fi
 
-    FILE_BIN_VERSION="$("${FILE_BIN}" --version 2>&1)"
-    debuglog "file version: ${FILE_BIN_VERSION}"
-
     # nmap
     if [ -z "${NMAP_BIN}" ]; then
 
@@ -6768,12 +6784,6 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         esac
     fi
 
-    PERL="$(command -v perl 2>/dev/null)"
-
-    if [ -n "${PERL}" ]; then
-        debuglog "perl available: ${PERL}"
-    fi
-
     if [ -n "${DATEBIN}" ]; then
         debuglog "date available: ${DATEBIN}"
     fi
@@ -6785,7 +6795,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         debuglog "no date binary available"
 
         # Perl with Date::Parse (optional)
-        test -x "${PERL}" || PERL=""
+        PERL=$(command -v perl 2>/dev/null) || PERL=""
         if [ -z "${PERL}" ]; then
             verboselog "Warning: Perl not found: disabling date computations"
         fi
@@ -6820,7 +6830,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
             DATETYPE='BSD'
         elif "${DATEBIN}" -j +%s >/dev/null 2>&1 && DCONV_BIN=$(command -v dconv); then
             DATETYPE='DCONV'
-        elif [ -n "${PERL}" ] && "${PERL}" -MDate::Parse -e 1 >/dev/null 2>&1; then
+        elif perl -MDate::Parse -e 1 >/dev/null 2>&1; then
             DATETYPE='PERL'
         else
             unknown "Cannot parse certificate dates with ${DATEBIN}. Install Perl Date::Parse or specify GNU date with --date"
@@ -6882,7 +6892,9 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     SERVERNAME=
 
-    if [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] && [ "${HOST_IS_IP}" -eq 1 ]; then
+    if [ -n "${FILE}" ]; then
+        debuglog "Skipping server name detection for a file"
+    elif [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] && [ "${HOST_IS_IP}" -eq 1 ]; then
 
         verboselog 'LibreSSL does not support IP addresses as "servername": disabling virtual server support'
 
@@ -6927,34 +6939,26 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
     fi
 
     ################################################################################
-    # Check if openssl s_client supports the -name option
-    #
+    # Only SMTP uses -name. Only XMPP needs -xmpphost.
     S_CLIENT_NAME=
-    if check_legacy_client_option -name; then
-
-        CURRENT_HOSTNAME=$(hostname)
-        S_CLIENT_NAME="-name ${CURRENT_HOSTNAME}"
-
-        debuglog "'${OPENSSL} s_client' supports '-name': using ${CURRENT_HOSTNAME}"
-
-    else
-
-        verboselog "'${OPENSSL} s_client' does not support '-name'"
-
-    fi
-
-    ################################################################################
-    # Check if openssl s_client supports the -xmpphost option
-    #
-    if check_s_client_option -xmpphost; then
-        XMPPHOST="-xmpphost ${XMPPHOST:-${HOST_NAME}}"
-        debuglog "'${OPENSSL} s_client' supports '-xmpphost': using ${XMPPHOST}"
-    else
-        if [ -n "${XMPPHOST}" ]; then
-            unknown " s_client' does not support '-xmpphost'"
+    case "${PROTOCOL}" in
+    smtp | smtps)
+        if [ -z "${FILE}" ] && check_legacy_client_option -name; then
+            check_required_prog hostname
+            S_CLIENT_NAME="-name $(hostname)"
+            debuglog "Using SMTP client name ${S_CLIENT_NAME}"
         fi
-        XMPPHOST=
-        verboselog "'${OPENSSL} s_client' does not support '-xmpphost': disabling 'to' attribute"
+        ;;
+    *) ;;
+    esac
+    if [ -n "${XMPPHOST}" ] || [ "${PROTOCOL}" = xmpp ] || [ "${PROTOCOL}" = xmpp-server ]; then
+        if check_s_client_option -xmpphost; then
+            XMPPHOST="-xmpphost ${XMPPHOST:-${HOST_NAME}}"
+        elif [ -n "${XMPPHOST}" ]; then
+            unknown " s_client' does not support '-xmpphost'"
+        else
+            verboselog "'${OPENSSL} s_client' does not support '-xmpphost': disabling 'to' attribute"
+        fi
     fi
 
     ################################################################################
@@ -7656,11 +7660,12 @@ EOF
             unknown "Certificate index outside the delivered chain"
         fi
         first_selected_element=
-        CERT_IN_CHAIN=${CHAIN_START}
+        CERT_IN_CHAIN=1
         while [ "${CERT_IN_CHAIN}" -le "${CHAIN_END}" ]; do
+            IFS= read -r element_cache_row <&9 || unknown "Cannot read cached chain element ${CERT_IN_CHAIN}"
 
             debuglog "    extracting issuer for element ${CERT_IN_CHAIN}"
-            if list_contains "${SKIP_ELEMENT}" "${CERT_IN_CHAIN}"; then
+            if [ "${CERT_IN_CHAIN}" -lt "${CHAIN_START}" ] || list_contains "${SKIP_ELEMENT}" "${CERT_IN_CHAIN}"; then
                 debuglog "    skipping element ${CERT_IN_CHAIN}"
                 CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
                 continue
@@ -7672,11 +7677,8 @@ EOF
                 ISSUERS="${ISSUERS}
 "
             fi
-            CERT_ELEMENT=$(cat "${CHAIN_DIR}/${CERT_IN_CHAIN}.pem") || unknown "Cannot read chain element ${CERT_IN_CHAIN}"
-
-            # get the organization and common name
-
-            ELEMENT_ISSUER="$(extract_cert_attribute 'issuer' "${CERT_ELEMENT}" | awk '/^(O|CN) ?=/ {sub(/^[^=]*=/, ""); print}')"
+            chain_element=${CHAIN_DIR}/${CERT_IN_CHAIN}.pem
+            ELEMENT_ISSUER=$(chain_issuer "${element_cache_row}" "${chain_element}")
 
             ISSUERS="${ISSUERS}${ELEMENT_ISSUER}"
             if [ "${DEBUG}" -gt 0 ] || [ -n "${DEBUG_FILE}" ]; then
@@ -7688,13 +7690,13 @@ EOF
             # certificate to be checked and files can contain further non-CA certificates
             if [ "${CERT_IN_CHAIN}" -gt 1 ] && [ -z "${FIRST_ELEMENT_ONLY}" ] &&
                 { [ -z "${IGNORE_P256_CA}" ] || [ "${VERBOSE}" -gt 0 ]; } &&
-                extract_cert_attribute 'is_p256_ca' "${CERT_ELEMENT}"; then
-                ELEMENT_CN="$(extract_cert_attribute 'cn' "${CERT_ELEMENT}")"
+                extract_cert_attribute 'is_p256_ca' "${chain_element}"; then
+                ELEMENT_CN="$(extract_cert_attribute 'cn' "${chain_element}")"
                 P256_CAS="${P256_CAS:+${P256_CAS}, }element ${CERT_IN_CHAIN} (${ELEMENT_CN})"
             fi
 
             CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
-        done
+        done 9<"${CHAIN_CACHE}"
 
         if [ -z "${first_selected_element}" ]; then
             unknown "No certificate selected for checking"
@@ -8148,7 +8150,7 @@ EOF
             if [ "${elem_number}" -lt "${CHAIN_START}" ] || list_contains "${SKIP_ELEMENT}" "${elem_number}"; then
                 continue
             fi
-            chain_element=$(cat "${CHAIN_DIR}/${elem_number}.pem") || unknown "Cannot read chain element ${elem_number}"
+            chain_element=${CHAIN_DIR}/${elem_number}.pem
             if [ -z "${NOEXP}" ]; then
                 check_cert_end_date "${chain_element}" "${elem_number}"
             fi

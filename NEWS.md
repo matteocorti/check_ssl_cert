@@ -1,6 +1,7 @@
 # News
 
 * 2026-12-30 Version 2.111.2
+  * Reuse cached issuer names and PEM files, streamline SAN and CRL parsing and skip unused tool probes during offline checks.
   * Faster chain checks split PEM files and index potential duplicates once per endpoint. Validity calculations share one reference time.
   * Faster X.509 checks reuse parsed certificate details and skip redundant expiration checks for healthy certificates.
   * Fixed OpenSSL protocol flag conflicts with `--quic` and `--protocol h3`, including `--tls1_3`, `--all` and `--all-local` (#602).

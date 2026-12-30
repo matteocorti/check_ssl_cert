@@ -1345,6 +1345,44 @@ testLoggingModes() (
     assertEquals 'info formatting' "$(printf 'heading\n%-32svalue\nfooter' label)" "${INFO_OUTPUT}"
 )
 
+# shellcheck disable=SC2034,SC2329,SC2317
+testCachedIssuerNames() (
+    # A simple cached DN must not require another OpenSSL invocation.
+    issuer_row=$(printf 'CN = leaf\tC = US, O = Example Inc., CN = CA, CN = Second\tstart\tend\t01')
+    output=$(OPENSSL=false chain_issuer "${issuer_row}" unused)
+    assertEquals 'ordered issuer values' "$(printf 'Example Inc.\nCA\nSecond')" "${output}" || exit 1
+
+    # Only the multiline rendering distinguishes quoted separators and
+    # multi-valued RDNs unambiguously.
+    openssl_certificate() {
+        printf 'issuer=\n    O=Example, Inc.\n    CN=Example CA\n'
+    }
+    for dn in 'O = "Example, Inc.", CN = Example CA' 'O = Example\, Inc., CN = Example CA' 'O = Example + CN = Example CA'; do
+        issuer_row=$(printf 'CN = leaf\t%s\tstart\tend\t01' "${dn}")
+        assertEquals "fallback for ${dn}" "$(printf 'Example, Inc.\nExample CA')" "$(chain_issuer "${issuer_row}" unused)" || exit 1
+    done
+)
+
+testCertificateFileInput() (
+    # File input must work even if the filename contains spaces.
+    pem_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${pem_dir}/input file.pem" "${pem_dir}/probe"; rmdir "${pem_dir}"' EXIT
+    cp corti.li.pem "${pem_dir}/input file.pem"
+    cat >"${pem_dir}/probe" <<'EOF_PROBE'
+#!/bin/sh
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = -in ]; then printf '%s\n' "$2"; exit 0; fi
+    shift
+done
+cat
+EOF_PROBE
+    chmod +x "${pem_dir}/probe"
+    output=$(OPENSSL="${pem_dir}/probe" openssl_certificate "${pem_dir}/input file.pem" x509 -noout)
+    assertEquals 'pass the file directly' "${pem_dir}/input file.pem" "${output}" || exit 1
+    output=$(OPENSSL="${pem_dir}/probe" openssl_certificate 'inline data' x509 -noout)
+    assertEquals 'inline input still uses stdin' 'inline data' "${output}" || exit 1
+)
+
 testLazyCertificateAttributes() (
     stub_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
     trap 'rm -f "${stub_dir}/openssl" "${stub_dir}/calls"; rmdir "${stub_dir}"' EXIT
@@ -1362,6 +1400,8 @@ EOF
     assertEquals 'skip optional attributes' 1 "$?" || exit 1
     grep -q -- ' -subject -nameopt utf8' "${stub_dir}/calls"
     assertEquals 'skip detailed subject' 1 "$?" || exit 1
+    grep -q '^s_client ' "${stub_dir}/calls"
+    assertEquals 'offline checks skip TLS client probes' 1 "$?" || exit 1
     "${SCRIPT}" "$@" --info >/dev/null
     assertEquals 'detailed file check' 0 "$?"
     for attribute in fingerprint email ocsp_uri; do
@@ -2008,6 +2048,8 @@ testCachedLeafText() (
                 Public-Key: (2048 bit)
             CA Issuers - URI:http://issuer.example/ca
             CT Precertificate SCTs:
+            X509v3 Subject Alternative Name:
+                DNS:one.example, DNS:two.example, IP Address:192.0.2.1
     Signature Algorithm: another
 EOF_TEXT
     assertEquals 'version' '3 (0x2)' "$(cachedAttribute version "${CERT}")" || exit 1
@@ -2015,6 +2057,7 @@ EOF_TEXT
     assertEquals 'public key' 'rsaEncryption sha256WithRSAEncryption' "$(cachedAttribute pub_key_algo "${CERT}")" || exit 1
     assertEquals 'signature' 'sha256WithRSAEncryption (2048 bit)' "$(cachedAttribute sig_algo "${CERT}")" || exit 1
     assertEquals 'issuer URI' 'http://issuer.example/ca' "$(cachedAttribute issuer_uri_single "${CERT}")" || exit 1
+    assertEquals 'SAN names and IP' 'one.example two.example 192.0.2.1' "$(cachedAttribute subjectAlternativeName "${CERT}")" || exit 1
     cachedAttribute sct "${CERT}"
     assertEquals 'leaf SCT' 0 "$?" || exit 1
     cachedAttribute sct other
