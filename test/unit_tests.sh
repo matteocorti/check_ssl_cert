@@ -1368,6 +1368,35 @@ EOF
     done
 )
 
+testHostPatterns() (
+    for address in 192.0.2.1 001.02.3.004 ::1 2001:db8::1 '[2001:db8::1]'; do
+        assertEquals "IP address: ${address}" 1 "$(is_ip "${address}")"
+    done
+    for address in 1.2.3 1.2.3.4.5 1..2.3 1234.2.3.4 .1.2.3 1.2.3. host.example; do
+        assertEquals "not an IP address: ${address}" 0 "$(is_ip "${address}")"
+    done
+
+    host_home=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${host_home}/.check_ssl_cert-cache"; rmdir "${host_home}"' EXIT
+    touch "${host_home}/.check_ssl_cert-cache"
+    set -- --assume-online --do-not-resolve --no-proxy -f corti.li.pem --rootcert-file cabundle.crt --ignore-exp --ignore-ocsp --ignore-crl --ignore-sct
+    output=$(HOME="${host_home}" "${SCRIPT}" "$@" -H https://corti.li./path)
+    assertEquals 'URL with trailing DNS dot' 0 "$?"
+    assertContains 'normalised hostname' "${output}" 'corti.li:443'
+    output=$(HOME="${host_home}" "${SCRIPT}" "$@" -v -H _mail.example)
+    assertEquals 'allow underscore' 0 "$?"
+    assertContains 'underscore warning' "${output}" 'contains an underscore'
+    for address in xn--bcher-kva.example '[2001:db8::1]'; do
+        HOME="${host_home}" "${SCRIPT}" "$@" -H "${address}" >/dev/null
+        assertEquals "accepted host: ${address}" 0 "$?"
+    done
+    for address in 'bad host' bad/name bücher.example; do
+        output=$(HOME="${host_home}" "${SCRIPT}" "$@" -H "${address}" 2>&1)
+        assertEquals "rejected host: ${address}" 3 "$?"
+        assertContains 'invalid hostname diagnostic' "${output}" 'Invalid host name'
+    done
+)
+
 testNoNmapDNSLookup() (
     stub_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
     trap 'rm -f "${stub_dir}/host" "${stub_dir}/called"; rmdir "${stub_dir}"' EXIT

@@ -3296,16 +3296,23 @@ convert_grade() {
 is_ip() {
     ARGUMENT=$1
     debuglog "Checking if ${ARGUMENT} is an IP address"
-    if echo "${ARGUMENT}" | "${GREP_BIN}" -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
-        debuglog "${ARGUMENT} is an IPv4 address"
-        echo '1'
-    elif [ "${ARGUMENT}" != "${ARGUMENT#*:*:}" ]; then
+    case "${ARGUMENT}" in
+    *:*:*)
         debuglog "${ARGUMENT} is an IPv6 address"
         echo '1'
-    else
-        debuglog "${ARGUMENT} is not an IP address"
-        echo '0'
-    fi
+        return
+        ;;
+    # IPv4 shape only: four nonempty groups of one to three digits.
+    *[!0-9.]* | .* | *. | *..* | *.*.*.*.* | *[0-9][0-9][0-9][0-9]*) ;;
+    *.*.*.*)
+        debuglog "${ARGUMENT} is an IPv4 address"
+        echo '1'
+        return
+        ;;
+    *) ;;
+    esac
+    debuglog "${ARGUMENT} is not an IP address"
+    echo '0'
 }
 
 ################################################################################
@@ -4662,16 +4669,20 @@ parse_command_line_options() {
             HOST_DEFINED=1
             HOST="$2"
 
-            # remove http[s] from the input
-            if echo "${HOST}" | "${GREP_BIN}" -F -q '://'; then
-                # try to remove the protocol (we do not consider URLs without
-                # an authority (https://en.wikipedia.org/wiki/URL)
+            case "${HOST}" in
+            *://*)
                 debuglog "Stripping protocol and path from URL"
-                HOST=$(echo "${HOST}" | sed 's/^[a-z]*:\/\///' | sed 's/\/.*//')
-            fi
+                case "${HOST%%://*}" in
+                *[!a-z]*) ;;
+                *) HOST=${HOST#*://} ;;
+                esac
+                HOST=${HOST%%/*}
+                ;;
+            *) ;;
+            esac
 
-            # remove the trailing . from FQDN (otherwise the CN will not match)
-            HOST=$(echo "${HOST}" | sed 's/[.]$//')
+            # Remove one trailing dot from a fully qualified hostname.
+            HOST=${HOST%.}
 
             shift 2
             ;;
@@ -5258,7 +5269,11 @@ check_all_addresses() {
     if [ -n "${FILE}" ] || [ -n "${RESOLVE}" ] || [ -n "${RESOLVE_OVER_HTTP}" ] || [ -n "${DO_NOT_RESOLVE}" ]; then
         unknown "--all-addresses cannot be combined with --file, --resolve, --resolve-over-http or --do-not-resolve"
     fi
-    if [ "$(is_ip "${HOST}")" = 1 ] || ! printf '%s\n' "${HOST}" | "${GREP_BIN}" -Eq '^[a-zA-Z0-9_][.a-zA-Z0-9_-]*$'; then
+    case "${HOST}" in
+    '' | [!a-zA-Z0-9_]* | *[!a-zA-Z0-9_.-]*) unknown "--all-addresses requires a DNS hostname" ;;
+    *) ;;
+    esac
+    if [ "$(is_ip "${HOST}")" = 1 ]; then
         unknown "--all-addresses requires a DNS hostname"
     fi
     check_required_prog "${DIG_BIN:-dig}"
@@ -6099,10 +6114,8 @@ check_endpoint() {
 
                 RESOLVE_ERROR=
 
-                if ! echo "${HOST}" | "${GREP_BIN}" -q '[.]' &&
-                    [ -z "${FILE}" ] &&
-                    [ "${HOST}" != 'localhost' ] &&
-                    ! echo "${HOST}" | "${GREP_BIN}" -q -F ':'; then
+                if [ -z "${FILE}" ] && [ "${HOST}" != 'localhost' ] &&
+                    [ "${HOST}" = "${HOST%%[.:]*}" ]; then
 
                     debuglog "Domain for ${HOST} missing"
                     DOMAIN=$(nslookup "${HOST}" | "${GREP_BIN}" ^Name: | head -n 1 | cut -d. -f2-)
@@ -6120,10 +6133,9 @@ check_endpoint() {
 
                     # we do not check if localhost can be resolved since on some macOS installations
                     # host localhost will issue an error (Host localhost not found: 3(NXDOMAIN))
-                    if ! echo "${HOST}" | grep -q ':' &&
-                        echo "${HOST}" | grep -q '[a-z]' &&
-                        [ "${HOST}" != 'localhost' ]; then
-
+                    case "${HOST}" in
+                    localhost | *:*) ;;
+                    *[a-z]*)
                         # we have an host name and not an IP address
 
                         debuglog "Checking if the host (${HOST}) exists"
@@ -6140,7 +6152,9 @@ check_endpoint() {
                                 RESOLVE_ERROR="Cannot resolve ${HOST}"
                             fi
                         fi
-                    fi
+                        ;;
+                    *) ;;
+                    esac
 
                 fi
 
@@ -6189,10 +6203,13 @@ check_endpoint() {
     # End of the "resolve" check
 
     # we do quick check if the argument seems an IPv6 address (no validity check)
-    if echo "${HOST}" | "${GREP_BIN}" -q "^[0-9a-fA-F:]*$"; then
+    case "${HOST}" in
+    *[!0-9a-fA-F:]*) ;;
+    *)
         debuglog "${HOST} seems an IPv6 address without []"
         HOST="[${HOST}]"
-    fi
+        ;;
+    esac
 
     debuglog "HOST = ${HOST}"
     info Host "${HOST}"
@@ -6200,11 +6217,12 @@ check_endpoint() {
     if [ -r "${HOST_CACHE}" ]; then
         debuglog "Host cache ${HOST_CACHE} is present"
 
-        if echo "${HOST}" | "${GREP_BIN}" -q -F '['; then
+        case "${HOST}" in
+        *'['*)
             PATTERN=$(echo "${HOST}" | sed -e 's/\[//' -e 's/\]//')
-        else
-            PATTERN="^${HOST}$"
-        fi
+            ;;
+        *) PATTERN="^${HOST}$" ;;
+        esac
 
         if ! "${GREP_BIN}" -q "${PATTERN}" "${HOST_CACHE}"; then
             debuglog "Adding ${HOST} to the host cache"
@@ -6260,17 +6278,17 @@ check_endpoint() {
     debuglog "HOST_IS_IP.         = ${HOST_IS_IP}"
     if [ "${HOST_IS_IP}" -eq 0 ]; then
 
-        if ! echo "${HOST_NAME}" | "${GREP_BIN}" -q '^[.a-zA-Z0-9\_\-]*$'; then
-            unknown "Invalid host name: ${HOST_NAME}"
-        fi
-
+        case "${HOST_NAME}" in
+        *[!a-zA-Z0-9_.-]*) unknown "Invalid host name: ${HOST_NAME}" ;;
+        *) ;;
+        esac
     fi
 
-    # we accept underscores since some hosts with an underscore exist but these names
-    # are invalid: we issue a small warning
-    if echo "${HOST_NAME}" | "${GREP_BIN}" -q '[\_]' && [ -n "${VERBOSE}" ]; then
-        verboselog "Warning: ${HOST_NAME} contains an underscore (invalid)"
-    fi
+    # Allow underscores but warn in verbose mode.
+    case "${HOST_NAME}" in
+    *_*) verboselog "Warning: ${HOST_NAME} contains an underscore (invalid)" ;;
+    *) ;;
+    esac
 
     ################################################################################
     # With explicit matches an IP is only the connection address (#559).
@@ -6675,9 +6693,13 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
     # nmap does not understand brackets in IPv6 addresses
     NMAP_HOST_ADDR="${HOST_ADDR}"
-    if echo "${NMAP_HOST_ADDR}" | "${GREP_BIN}" -q '^\['; then
-        NMAP_HOST_ADDR=$(echo "${NMAP_HOST_ADDR}" | sed -e 's/^\[//' -e 's/\]$//')
-    fi
+    case "${NMAP_HOST_ADDR}" in
+    '['*)
+        NMAP_HOST_ADDR=${NMAP_HOST_ADDR#'['}
+        NMAP_HOST_ADDR=${NMAP_HOST_ADDR%']'}
+        ;;
+    *) ;;
+    esac
 
     # Only probe the address family when nmap will use it. File checks
     # skip the connection test but can still request protocol or cipher scans.
@@ -6813,7 +6835,7 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
         verboselog 'LibreSSL does not support IP addresses as "servername": disabling virtual server support'
 
-    elif [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] && echo "${HOST_NAME}" | grep -q '^_'; then
+    elif [ "${CLIENT_VERSION#LibreSSL}" != "${CLIENT_VERSION}" ] && [ "${HOST_NAME#_}" != "${HOST_NAME}" ]; then
 
         verboselog 'LibreSSL does not support a "servername" value beginning with an underscore: disabling virtual server support'
 

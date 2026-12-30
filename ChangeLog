@@ -1,5 +1,10 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert: Use POSIX shell patterns for hostname checks,
+        IP address classification and URL and IPv6 bracket handling.
+        * test/unit_tests.sh: Cover address shapes, URL normalisation,
+        underscores, Punycode and invalid hostnames.
+
         * check_ssl_cert (valid_threshold, check_endpoint): Validate
         thresholds once during option parsing with shell patterns.
         Check percentage limits exactly and preserve explicit precision.
