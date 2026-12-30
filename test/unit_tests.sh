@@ -729,11 +729,10 @@ EOF
         ISSUER_HASH=$(extract_cert_attribute issuer_hash "${LEAF}")
         ISSUER_CERT_CACHE=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
         cached="${ISSUER_CERT_CACHE}/${ISSUER_HASH}.crt"
-        TMPDIR=${ISSUER_CERT_CACHE}
         MKTEMP=1
         ISSUER_CERT_TMP=
         ISSUER_CERT_TMP2=
-        trap 'rm -f "${cached}" "${TMPDIR}"/check_ssl_cert.*; rmdir "${ISSUER_CERT_CACHE}"' EXIT
+        trap 'rm -f "${cached}" "${ISSUER_CERT_TMP}" "${ISSUER_CERT_TMP2}"; rmdir "${ISSUER_CERT_CACHE}"' EXIT
         if [ "${scenario}" = cached ]; then
             cp "${INTERMEDIATE}" "${cached}"
         else
