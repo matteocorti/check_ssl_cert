@@ -495,16 +495,28 @@ testTimeoutDiagnostics() (
     date() {
         if [ -z "${RET}" ]; then echo 101; else echo 130; fi
     }
-    fake_timeout() { return "${timeout_status}"; }
+    # Use an executable for the background job and keep wait outside
+    # command substitution on ksh93.
+    create_temporary_test_file
+    timeout_stub=${TEMPFILE}
+    create_temporary_test_file
+    timeout_log=${TEMPFILE}
+    trap 'rm -f "${timeout_stub}" "${timeout_log}"' EXIT
+    TIMEOUT_BIN=${timeout_stub}
+    cat >"${timeout_stub}" <<'EOF'
+#!/bin/sh
+exit "$2"
+EOF
+    chmod +x "${timeout_stub}"
     expect() { cat >/dev/null; return 42; }
     RET=''
-    TIMEOUT_BIN=fake_timeout
     EXPECT=expect
     TIMEOUT=30
     for timeout_status in 124 137 42; do
         if [ "${timeout_status}" = 42 ]; then TIMEOUT_BIN=''; fi
-        output=$(exec_with_timeout '' '' '' true)
+        (exec_with_timeout '' '' '' "${timeout_status}") >"${timeout_log}"
         assertEquals "timeout status ${timeout_status}" 2 "$?" || exit 1
+        output=$(cat "${timeout_log}")
         assertEquals "elapsed time for ${timeout_status}" 'SSL_CERT CRITICAL: Timeout after 30 seconds (fetching certificate)' "${output}" || exit 1
     done
     TIMEOUT=1
