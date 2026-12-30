@@ -135,7 +135,13 @@ jobs:
         if: matrix.os == 'NetBSD'
         uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
-          prepare: /usr/sbin/pkg_add -u curl nmap p5-TimeDate mozilla-rootcerts-openssl
+          prepare: |
+            for delay in 5 15 0; do
+              /usr/sbin/pkg_add -u curl nmap p5-TimeDate mozilla-rootcerts-openssl && break
+              [ "$delay" -ne 0 ] || exit 1
+              echo "Retrying NetBSD package installation in ${delay}s"
+              sleep "$delay"
+            done
           run: ${{ !inputs.proxy && format('/bin/sh ci-tests.sh {0}', env.TEST_SUITE) || 'test -r ci-tests.sh' }}
 
       - name: Test on DragonFly BSD

@@ -1,5 +1,11 @@
 2026-12-31  Matteo Corti  <matteo@corti.li>
 
+        * .github/workflows/unit_tests.yml: Retry NetBSD dependency
+        installation after transient package repository failures.
+        * test/integration_tests.sh (runTransportCheck): Retry a certificate
+        fetch timeout or DNS failure once in proxy SMTP and IPv4 tests.
+        * README.md: Document the retry and its limits.
+
         * check_ssl_cert (chain_issuer, openssl_certificate): Reuse cached
         issuer names and pass split PEM files directly to OpenSSL. Keep
         multiline issuer parsing for complex distinguished names.

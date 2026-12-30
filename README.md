@@ -670,6 +670,9 @@ the HTTP CONNECT tunnel before starting the mail protocol. The proxy suite
 skips these three cases on LibreSSL and OpenSSL 1.1.1. IMAPS, POP3S and
 SMTPS still run. Selected proxy transport tests use `--ignore-ocsp-errors`
 so an unreachable OCSP responder does not fail an unrelated protocol check.
+The proxy SMTP, submission, SMTPS and IPv4 tests retry once after two
+seconds if certificate retrieval times out or the target name fails to
+resolve. Both attempts are logged. Certificate errors fail immediately.
 
 On macOS, use Homebrew OpenSSL 3 and Nmap for integration tests
 (`brew install openssl@3 nmap` and `export PATH="$(brew --prefix openssl@3)/bin:$PATH"`).

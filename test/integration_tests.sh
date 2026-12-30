@@ -548,6 +548,27 @@ testPOP3S() {
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
+# Only retry transient proxy transport errors. Keep the first diagnostic
+# in the log and return the second check's actual status.
+runTransportCheck() {
+    if [ -z "${http_proxy:-${HTTP_PROXY:-}}" ]; then
+        "$@"
+        return
+    fi
+
+    transport_status=0
+    transport_output=$("$@" 2>&1) || transport_status=$?
+    printf '%s\n' "${transport_output}"
+    if [ "${transport_status}" -eq "${NAGIOS_CRITICAL}" ] &&
+        printf '%s\n' "${transport_output}" | grep -Eq '^SSL_CERT CRITICAL: (Timeout after [0-9]+ seconds? \(fetching certificate\)|Cannot resolve (smtp[.]gmail[.]com|www[.]google[.]com)( \(no A record\))?)[[:space:]]*$'; then
+        echo 'Retrying proxy transport check once after 2 seconds'
+        sleep 2
+        "$@"
+        return
+    fi
+    return "${transport_status}"
+}
+
 testSMTP() {
     supportsProxyStartTLS || return 0
     SMTP_HOST=smtp.gmail.com
@@ -555,7 +576,7 @@ testSMTP() {
         echo "Skipping SMTP check because nc is unavailable"
     elif nc -zw1 "${SMTP_HOST}" 25; then
         # shellcheck disable=SC2086
-        ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 25 --timeout 60 --ignore-exp
+        runTransportCheck "${SCRIPT}" ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 25 --timeout 60 --ignore-exp
         EXIT_CODE=$?
         assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
     else
@@ -566,14 +587,14 @@ testSMTP() {
 testSMTPSubmbission() {
     supportsProxyStartTLS || return 0
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 587 --timeout 60 --ignore-exp
+    runTransportCheck "${SCRIPT}" ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtp --port 587 --timeout 60 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
 testSMTPS() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtps --port 465 --timeout 60 --ignore-exp
+    runTransportCheck "${SCRIPT}" ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H smtp.gmail.com --protocol smtps --port 465 --timeout 60 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
@@ -586,7 +607,7 @@ testIPv4() {
     fi
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H www.google.com -4 --ignore-exp
+    runTransportCheck "${SCRIPT}" ${TRANSPORT_OPTIONS} --rootcert-file cabundle.crt -H www.google.com -4 --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
