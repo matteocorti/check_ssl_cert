@@ -923,6 +923,10 @@ create_temporary_file() {
 
 }
 
+detect_long_bit() {
+    LONG_BIT_TMP=$(getconf LONG_BIT 2>/dev/null) || LONG_BIT_TMP=''
+}
+
 ################################################################################
 # Compute the number of hours until a given date
 # Params
@@ -938,7 +942,9 @@ hours_until() {
     # we simplify and consider a date invalid after 1.1.2038 instead of 19.1.2038
     # since date is not able to parse the date we do it manually with a little bit of
     # heuristics ...
-    LONG_BIT_TMP="$(getconf LONG_BIT 2>/dev/null)"
+    if [ -z "${LONG_BIT_TMP+x}" ]; then
+        detect_long_bit
+    fi
     if [ -z "${LONG_BIT_TMP}" ]; then
         debuglog "Cannot detect system architecture: no LONGBIT"
     else
@@ -1050,6 +1056,20 @@ EOF
     DATE_SECONDS=${target_date}
     debuglog "Hours until ${HU_DATE}: ${HOURS_UNTIL}"
 
+}
+
+# Expiration checks may skip the leaf or only parse its end date.
+# Never cache the current time or a relative validity interval.
+compute_leaf_lifetime() {
+    if [ -z "${LEAF_END_SECONDS}" ]; then
+        hours_until "${DATE}"
+        LEAF_END_SECONDS=${DATE_SECONDS}
+    fi
+    if [ -z "${LEAF_START_SECONDS}" ]; then
+        hours_until "${START_DATE}"
+        LEAF_START_SECONDS=${DATE_SECONDS}
+    fi
+    leaf_lifetime=$((LEAF_END_SECONDS - LEAF_START_SECONDS))
 }
 
 ################################################################################
@@ -2923,6 +2943,9 @@ check_cert_end_date() {
         unknown "Missing expiration date for certificate element ${el_number}"
     fi
     hours_until "${ELEM_END_DATE}"
+    if [ "${el_number}" -eq 1 ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
+        LEAF_END_SECONDS=${DATE_SECONDS}
+    fi
 
     debuglog "HOURS_UNTIL=${HOURS_UNTIL}"
 
@@ -2974,6 +2997,9 @@ check_cert_end_date() {
             unknown "Missing start date for certificate element ${el_number}"
         fi
         hours_until "${ELEM_START_DATE}"
+        if [ "${el_number}" -eq 1 ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
+            LEAF_START_SECONDS=${DATE_SECONDS}
+        fi
         ELEM_LIFETIME_SECONDS=$((ELEM_END_SECONDS - DATE_SECONDS))
         HOURS_UNTIL=${ELEM_END_HOURS}
         DATE_SECONDS=${ELEM_END_SECONDS}
@@ -5936,7 +5962,10 @@ run_check() {
     fi
 
     ##############################################################################
+    unset LONG_BIT_TMP
     if [ -n "${ALL_ADDRESSES}" ]; then
+        # Share the architecture probe with all endpoint subshells.
+        detect_long_bit
         check_all_addresses
     else
         check_endpoint
@@ -7375,6 +7404,9 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
         "${OPENSSL}" x509 -in "${CERT}" ${OPENSSL_PARAMS} -noout -text >"${LEAF_TEXT}" || unknown "Unable to read certificate"
         cache_chain
     fi
+    # Cache absolute timestamps only for this endpoint's leaf.
+    LEAF_START_SECONDS=''
+    LEAF_END_SECONDS=''
     DATE="$(extract_cert_attribute 'enddate' "${CERT}")"
     debuglog "Valid until ${DATE}"
     info "Valid until" "${DATE}"
@@ -8430,10 +8462,7 @@ ${WARNING}"
     # Check total certificate validity
     # Compare the full leaf lifetime in seconds without rounding either date.
     if [ "${OPENSSL_COMMAND}" = x509 ] && { [ -n "${MINIMUM_SECONDS}" ] || [ -z "${IGNORE_MAXIMUM_VALIDITY}" ]; }; then
-        hours_until "${DATE}"
-        leaf_end=${DATE_SECONDS}
-        hours_until "${START_DATE}"
-        leaf_lifetime=$((leaf_end - DATE_SECONDS))
+        compute_leaf_lifetime
         if [ -n "${MINIMUM_SECONDS}" ] && [ "${leaf_lifetime}" -lt "${MINIMUM_SECONDS}" ]; then
             prepend_critical_message "Certificate lifetime is shorter than the minimum (${leaf_lifetime} < ${MINIMUM_SECONDS} seconds)"
         fi

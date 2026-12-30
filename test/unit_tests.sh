@@ -232,10 +232,6 @@ oneTimeSetUp() {
     # shellcheck disable=SC2086
     trap_with_arg cleanupTestSuite ${SIGNALS}
 
-    # we trigger a test by Qualy's SSL so that when the last test is run the result will be cached
-    echo 'Starting SSL Lab test (to cache the result)'
-    curl --silent 'https://www.ssllabs.com/ssltest/analyze.html?d=ethz.ch&latest' >/dev/null
-
     # print the openssl version
     echo 'OpenSSL version'
     if [ -z "${OPENSSL}" ]; then
@@ -2109,7 +2105,9 @@ testPercentageThresholds() (
         *) return 1 ;;
         esac
     }
+    date_calls=0
     hours_until() {
+        date_calls=$((date_calls + 1))
         now=0
         DATE_SECONDS=$1
         HOURS_UNTIL=$((DATE_SECONDS / 3600))
@@ -2137,6 +2135,33 @@ testPercentageThresholds() (
     check_cert_end_date 'long' 2
     assertEquals 'long element' 2 $? || exit 1
     NOT_VALID_LONGER_THAN=''
+
+    # The second element must not replace the cached leaf end time.
+    DATE=$((15 * 86400))
+    START_DATE=$((-85 * 86400))
+    LEAF_START_SECONDS=''
+    date_calls=0
+    compute_leaf_lifetime
+    assertEquals 'only parse the missing start date' 1 "${date_calls}" || exit 1
+    assertEquals 'leaf lifetime after checking the issuer' 8640000 "${leaf_lifetime}" || exit 1
+
+    LEAF_END_SECONDS=''
+    LEAF_START_SECONDS=''
+    date_calls=0
+    compute_leaf_lifetime
+    assertEquals 'parse both dates if leaf expiration was skipped' 2 "${date_calls}" || exit 1
+    assertEquals 'lifetime without expiration checks' 8640000 "${leaf_lifetime}" || exit 1
+
+    LIFETIME_PERCENTAGE=1
+    remaining_days=15
+    LEAF_END_SECONDS=''
+    LEAF_START_SECONDS=''
+    check_cert_end_date 'short' 1
+    date_calls=0
+    compute_leaf_lifetime
+    assertEquals 'percentage checks already parsed both dates' 0 "${date_calls}" || exit 1
+    assertEquals 'cached lifetime' 8640000 "${leaf_lifetime}" || exit 1
+    LIFETIME_PERCENTAGE=''
 
     # A CRL with less than one hour left is still valid at precision zero.
     OPENSSL_COMMAND=crl

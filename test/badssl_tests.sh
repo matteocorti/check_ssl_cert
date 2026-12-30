@@ -1,7 +1,5 @@
 #!/bin/sh
 
-# SSL_LABS_HOST=ethz.ch
-
 # $SHUNIT2 should be defined as an environment variable before running the tests
 # shellcheck disable=SC2154
 if [ -z "${SHUNIT2}" ]; then
@@ -69,10 +67,6 @@ oneTimeSetUp() {
     # Using named signals to be POSIX compliant
     # shellcheck disable=SC2086
     trap_with_arg cleanup ${SIGNALS}
-
-    # we trigger a test by Qualy's SSL so that when the last test is run the result will be cached
-    # echo 'Starting SSL Lab test (to cache the result)'
-    # curl --silent "https://www.ssllabs.com/ssltest/analyze.html?d=${SSL_LABS_HOST}&latest" >/dev/null
 
     # print the openssl version
     echo 'OpenSSL version'

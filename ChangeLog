@@ -1,5 +1,13 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (hours_until, compute_leaf_lifetime): Detect
+        word size once per run and reuse parsed leaf timestamps within
+        each endpoint. Keep relative expiration and OCSP checks current.
+        * test/unit_tests.sh: Remove the SSL Labs warm-up request and
+        cover timestamp reuse and skipped leaf checks.
+        * test/badssl_tests.sh, test/integration_tests.sh: Remove stale
+        warm-up comments.
+
         * test/unit_tests.sh, test/integration_tests.sh,
         test/badssl_tests.sh (setUp): Compute progress and estimated
         remaining time with shell arithmetic to avoid spawning bc and

@@ -158,10 +158,6 @@ oneTimeSetUp() {
     # shellcheck disable=SC2086
     trap_with_arg cleanup ${SIGNALS}
 
-    # we trigger a test by Qualy's SSL so that when the last test is run the result will be cached
-    # echo 'Starting SSL Lab test (to cache the result)'
-    # curl --silent "https://www.ssllabs.com/ssltest/analyze.html?d=${SSL_LABS_HOST}&latest" >/dev/null
-
     # check in OpenSSL supports dane checks
     if "${OPENSSL}" s_client -help 2>&1 | grep -q -- -dane_tlsa_rrdata || "${OPENSSL}" s_client not_a_real_option 2>&1 | grep -q -- -dane_tlsa_rrdata; then
         echo "dane checks supported"
