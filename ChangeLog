@@ -1,5 +1,10 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh, test/integration_tests.sh,
+        test/badssl_tests.sh (setUp): Compute progress and estimated
+        remaining time with shell arithmetic to avoid spawning bc and
+        sed for every test.
+
         * check_ssl_cert (run_check): Omit redundant TLS flags for QUIC,
         reject incompatible versions and apply preset SSL exclusions
         only to non-QUIC connections (#602).

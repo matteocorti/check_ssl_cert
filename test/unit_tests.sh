@@ -306,15 +306,11 @@ setUp() {
     echo
 
     # shellcheck disable=SC2154
-    PERCENT=$(echo "scale=2; ${COUNTER} / ${__shunit_testsTotal} * 100" | bc | sed 's/[.].*//')
+    PERCENT=$((COUNTER * 100 / __shunit_testsTotal))
 
     NOW=$(date +%s)
     ELAPSED=$((NOW - START_TIME))
-    # shellcheck disable=SC2154
-    REMAINING_S=$(echo "scale=2; ${__shunit_testsTotal} * ( ${ELAPSED} ) / ${COUNTER} - ${ELAPSED}" | bc | sed 's/[.].*//')
-    if [ -z "${REMAINING_S}" ]; then
-        REMAINING_S=0
-    fi
+    REMAINING_S=$((ELAPSED * (__shunit_testsTotal - COUNTER) / COUNTER))
     REMAINING=$(seconds2String "${REMAINING_S}")
 
     if [ -n "${http_proxy}" ]; then
