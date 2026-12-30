@@ -1,5 +1,8 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh (testHostPatterns): Generate the UTF-8 hostname
+        with printf so yash can parse the test suite in the C locale.
+
         * check_ssl_cert: Use POSIX shell patterns for hostname checks,
         IP address classification and URL and IPv6 bracket handling.
         * test/unit_tests.sh: Cover address shapes, URL normalisation,

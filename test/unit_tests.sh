@@ -1390,7 +1390,7 @@ testHostPatterns() (
         HOME="${host_home}" "${SCRIPT}" "$@" -H "${address}" >/dev/null
         assertEquals "accepted host: ${address}" 0 "$?"
     done
-    for address in 'bad host' bad/name bücher.example; do
+    for address in 'bad host' bad/name "$(printf 'b\303\274cher.example')"; do
         output=$(HOME="${host_home}" "${SCRIPT}" "$@" -H "${address}" 2>&1)
         assertEquals "rejected host: ${address}" 3 "$?"
         assertContains 'invalid hostname diagnostic' "${output}" 'Invalid host name'
