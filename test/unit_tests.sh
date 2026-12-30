@@ -1858,6 +1858,23 @@ testMaximumValidityIgnored() {
     assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
 }
 
+testCachedCertificateAttributes() (
+    export OPENSSL_COMMAND=x509 CERT=leaf CHAIN_CACHE=unused
+    export chain_element=intermediate
+    # Empty distinguished names must not shift dates or serial numbers.
+    LEAF_CACHE_ROW=$(printf '\t\tleaf start\tleaf end\t000A')
+    element_cache_row=$(printf 'CN = intermediate\tCN = root\tCA start\tCA end\t00BC')
+    export LEAF_CACHE_ROW element_cache_row
+    assertEquals 'empty subject' 'CN unavailable' "$(extract_cert_attribute cn "${CERT}")"
+    assertEquals 'leaf start' 'leaf start' "$(extract_cert_attribute startdate "${CERT}")"
+    assertEquals 'leaf end' 'leaf end' "$(extract_cert_attribute enddate "${CERT}")"
+    assertEquals 'leaf serial' '000A' "$(extract_cert_attribute serial "${CERT}")"
+    assertEquals 'issuer CN' intermediate "$(extract_cert_attribute cn "${chain_element}")"
+    assertEquals 'issuer start' 'CA start' "$(extract_cert_attribute startdate "${chain_element}")"
+    assertEquals 'issuer end' 'CA end' "$(extract_cert_attribute enddate "${chain_element}")"
+    assertEquals 'issuer serial' '00BC' "$(extract_cert_attribute serial "${chain_element}")"
+)
+
 testChainOK() {
     # shellcheck disable=SC2086
     ${SCRIPT} ${TEST_DEBUG} -f ./fullchain.pem --rootcert-file cabundle.crt --allow-empty-san --ignore-sct --ignore-exp --ignore-ocsp --ignore-crl --ignore-maximum-validity

@@ -1773,6 +1773,8 @@ parse_subject() {
 # $1 attribute name
 # $2 cert file or cert content
 cache_chain() {
+    LEAF_CACHE_ROW=''
+    chain_element=''
     cache_count=$("${GREP_BIN}" -c -F -- '-----BEGIN CERTIFICATE-----' "${CERT}")
     cache_i=1
     while [ "${cache_i}" -le "${cache_count}" ]; do
@@ -1785,6 +1787,9 @@ cache_chain() {
             /^notAfter=/ {sub(/^notAfter=/,""); finish=$0}
             /^serial=/ {sub(/^serial=/,""); serial=$0}
             END {printf "%s\t%s\t%s\t%s\t%s",subject,issuer,start,finish,serial}')
+        if [ "${cache_i}" -eq 1 ]; then
+            LEAF_CACHE_ROW=${cache_row}
+        fi
         printf '%s\n' "${cache_row}" >>"${CHAIN_CACHE}"
         if [ -n "${REPORT_FILE}" ] && [ -n "${SHOW_CHAIN}${JSON_OUTPUT}" ]; then
             printf 'cert\t%s\t%s\t%s\n' "${endpoint:-${HOST_ADDR}}" "${cache_i}" "${cache_row%	*}" >>"${REPORT_FILE}"
@@ -1807,16 +1812,18 @@ extract_cert_attribute() {
     debuglog "extracting cert attribute ${1}"
 
     if [ -n "${CHAIN_CACHE}" ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
-        cache_n=''
+        cached_row=''
         if [ "$2" = "${CERT}" ]; then
-            cache_n=1
+            cached_row=${LEAF_CACHE_ROW}
         elif [ -n "${chain_element}" ] && [ "$2" = "${chain_element}" ]; then
-            cache_n=${elem_number}
+            cached_row=${element_cache_row}
         fi
-        if [ -n "${cache_n}" ]; then
+        if [ -n "${cached_row}" ]; then
+            # IFS splitting would collapse empty subject or issuer fields.
+            cache_tab='	'
             case "$1" in
             cn)
-                cached_subject=$(awk -F '\t' -v n="${cache_n}" 'NR==n {print $1; exit}' "${CHAIN_CACHE}")
+                cached_subject=${cached_row%%"${cache_tab}"*}
                 case "${cached_subject}" in
                 *"CN = "*) printf '%s\n' "${cached_subject}" | sed 's/^.*CN = //;s/,.*//;s|/[[:alpha:]][[:alpha:]]*=.*$||' ;;
                 *)
@@ -1825,8 +1832,18 @@ extract_cert_attribute() {
                 esac
                 return
                 ;;
-            startdate | enddate | serial)
-                awk -F '\t' -v n="${cache_n}" -v attr="$1" 'NR==n {print (attr=="startdate"?$3:(attr=="enddate"?$4:$5));exit}' "${CHAIN_CACHE}"
+            startdate | enddate)
+                cached_dates=${cached_row#*"${cache_tab}"*"${cache_tab}"}
+                if [ "$1" = startdate ]; then
+                    printf '%s\n' "${cached_dates%%"${cache_tab}"*}"
+                else
+                    cached_dates=${cached_dates#*"${cache_tab}"}
+                    printf '%s\n' "${cached_dates%%"${cache_tab}"*}"
+                fi
+                return
+                ;;
+            serial)
+                printf '%s\n' "${cached_row##*"${cache_tab}"}"
                 return
                 ;;
             *) ;;
@@ -8073,11 +8090,13 @@ EOF
             check_cert_end_date "$(cat "${CERT}")"
         fi
     else
-        CERT_IN_CHAIN=${CHAIN_START}
+        # Consume one cache row per original position, including skipped entries.
+        CERT_IN_CHAIN=1
         while [ "${CERT_IN_CHAIN}" -le "${CHAIN_END}" ]; do
+            IFS= read -r element_cache_row <&9 || unknown "Cannot read cached chain element ${CERT_IN_CHAIN}"
             elem_number=${CERT_IN_CHAIN}
             CERT_IN_CHAIN=$((CERT_IN_CHAIN + 1))
-            if list_contains "${SKIP_ELEMENT}" "${elem_number}"; then
+            if [ "${elem_number}" -lt "${CHAIN_START}" ] || list_contains "${SKIP_ELEMENT}" "${elem_number}"; then
                 continue
             fi
             chain_element=$(chain_pem "${elem_number}")
@@ -8094,7 +8113,7 @@ EOF
                 check_ocsp "${chain_element}" "${elem_number}"
                 record_timing "ocsp-${elem_number}" "${phase_start}"
             fi
-        done
+        done 9<"${CHAIN_CACHE}"
     fi
 
     if [ -z "${NOEXP}" ]; then
