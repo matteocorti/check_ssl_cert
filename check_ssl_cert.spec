@@ -1,4 +1,4 @@
-%global version          2.111.1
+%global version          2.111.2
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,9 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Wed Dec 30 2026 Matteo Corti <matteo@corti.li> - 2.111.2-0
+- Fix QUIC protocol selection, HTTP/3 header checks and OCSP issuer downloads
+
 * Tue Dec 29 2026 Matteo Corti <matteo@corti.li> - 2.111.1-0
 - Skip unnecessary DNS lookups for nmap address family detection
 

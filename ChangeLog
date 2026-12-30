@@ -1,5 +1,14 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (run_check): Omit redundant TLS flags for QUIC,
+        reject incompatible versions and apply preset SSL exclusions
+        only to non-QUIC connections (#602).
+        * test/unit_tests.sh (testHTTP3Options): Cover TLS selectors,
+        exclusions, both presets and unchanged TCP behaviour.
+        * README.md, check_ssl_cert.1: Document QUIC version handling.
+        * VERSION, NEWS.md, RELEASE_NOTES.md, CITATION.cff,
+        check_ssl_cert.spec: Prepare release 2.111.2.
+
         * .github/workflows/unit_tests.yml: Retry the openSUSE repository
         refresh after mirror timeouts before installing test dependencies.
 

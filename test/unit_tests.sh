@@ -1044,12 +1044,16 @@ testHTTP3Options() {
         # Called by require_s_client_option in main.
         # shellcheck disable=SC2329,SC2317
         check_s_client_option() {
-            [ "$1" = -quic ] && [ "${QUIC_AVAILABLE}" = yes ]
+            case "$1" in
+            -quic) [ "${QUIC_AVAILABLE}" = yes ] ;;
+            -no_ssl2 | -no_ssl3) return 0 ;;
+            *) return 1 ;;
+            esac
         }
         # Invoked indirectly by main.
         # shellcheck disable=SC2329,SC2317
         check_endpoint() {
-            echo "endpoint ${PROTOCOL} ${QUIC} ${PORT}"
+            echo "endpoint ${PROTOCOL} ${QUIC} ${PORT}${SSL_VERSION:+ ${SSL_VERSION}}${SSL_VERSION_DISABLED}"
             exit 0
         }
         main --no-proxy --assume-online --do-not-resolve -H test.example "$@"
@@ -1060,6 +1064,19 @@ testHTTP3Options() {
     assertEquals "QUIC selects h3" "endpoint h3 -quic 443" "$(runHTTP3Check --quic)"
     assertEquals "explicit h3 and QUIC" "endpoint h3 -quic 443" "$(runHTTP3Check --quic -P h3)"
     assertEquals "h2 uses TCP" "endpoint h2  443" "$(runHTTP3Check -P h2)"
+    assertEquals "QUIC implies TLS 1.3" "endpoint h3 -quic 443" "$(runHTTP3Check --quic --tls1_3)"
+    assertEquals "h3 after TLS version" "endpoint h3 -quic 443" "$(runHTTP3Check --tls1_3 -P h3)"
+    assertEquals "redundant exclusions" "endpoint h3 -quic 443" "$(runHTTP3Check --no-ssl3 --quic --no-tls1_2)"
+    for preset in --all --all-local; do
+        assertEquals "QUIC with ${preset}" "endpoint h3 -quic 443" "$(runHTTP3Check --quic "${preset}" --ignore-http-headers)"
+    done
+    assertEquals "TCP retains TLS version" "endpoint h2  443 -tls1_3" "$(runHTTP3Check -P h2 --tls1_3)"
+    assertEquals "TCP retains exclusions" "endpoint h2  443 -no_tls1_2" "$(runHTTP3Check -P h2 --no-tls1_2)"
+    for conflict in --tls1_2 --ssl3 --dtls1_2 --no-tls1_3; do
+        output=$(runHTTP3Check "${conflict}" --protocol h3)
+        assertEquals "reject ${conflict} with h3" "${NAGIOS_CRITICAL}" "$?"
+        assertContains "explain ${conflict}" "${output}" "QUIC requires TLS 1.3"
+    done
     QUIC_AVAILABLE=no
     output=$(runHTTP3Check --protocol h3)
     assertEquals "missing local QUIC support" "${NAGIOS_UNKNOWN}" "$?"

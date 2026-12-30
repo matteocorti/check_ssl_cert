@@ -534,6 +534,11 @@ fall back to HTTP/2. If curl or its linked libcurl lacks this capability,
 the plugin returns UNKNOWN. Use `--curl-bin` to select a compatible build.
 A certificate-only QUIC check does not require HTTP/3 support in curl.
 
+Both `--quic` and `--protocol h3` use TLS 1.3. You can keep `--tls1_3` and
+options such as `--no-tls1_2` in a shared configuration. The plugin omits
+these redundant flags when calling OpenSSL for QUIC. Selecting another
+version or specifying `--no-tls1_3` returns CRITICAL.
+
 ## Virtual servers
 
 check\_ssl\_cert supports the servername TLS extension in ```ClientHello```

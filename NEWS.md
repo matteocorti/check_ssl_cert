@@ -1,6 +1,7 @@
 # News
 
-* Unreleased
+* 2026-12-30 Version 2.111.2
+  * Fixed OpenSSL protocol flag conflicts with `--quic` and `--protocol h3`, including `--tls1_3`, `--all` and `--all-local` (#602).
   * CI cancels superseded runs, caches TLS and proxy tools and runs shared distribution, ShellCheck and Fedora RPM checks once per change.
   * Added HTTP/3 header checks with an explicit curl capability check (#601).
   * Fixed `--protocol h3` to enable QUIC automatically and corrected the conflicting protocol message (#600).

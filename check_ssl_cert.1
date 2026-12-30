@@ -1,7 +1,7 @@
 .\" Process this file with
 .\" groff -man -Tascii check_ssl_cert.1
 .\"
-.TH "check_ssl_cert" 1 "December, 2026" "2.111.1" "USER COMMANDS"
+.TH "check_ssl_cert" 1 "December, 2026" "2.111.2" "USER COMMANDS"
 .SH NAME
 check_ssl_cert \- checks the validity of X.509 certificates
 .SH SYNOPSIS
@@ -451,6 +451,9 @@ Path of the python binary to be used
 .TP
 .BR "   --quic"
 Use HTTP/3 over QUIC (like --protocol h3).
+QUIC requires TLS 1.3. The plugin accepts --tls1_3 and exclusions of older
+protocols without passing redundant flags to OpenSSL. Selecting another
+version or using --no-tls1_3 returns CRITICAL.
 Header checks require curl and libcurl with --http3-only support.
 The plugin returns UNKNOWN if this is unavailable and does not fall back
 to HTTP/2. Select a compatible curl with --curl-bin.

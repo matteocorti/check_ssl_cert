@@ -1,4 +1,9 @@
-## Unreleased
+## check_ssl_cert 2.111.2
+
+QUIC checks now accept `--tls1_3` and exclusions of older protocols without
+passing conflicting flags to OpenSSL. This also covers `--all` and
+`--all-local`. Selecting another TLS version, SSL or DTLS, or disabling
+TLS 1.3 returns CRITICAL before connecting (#602).
 
 The four test suites retain the same operating systems, shells and TLS
 versions. CI reuses compiled TLS tools, Tinyproxy and the macOS Nmap
