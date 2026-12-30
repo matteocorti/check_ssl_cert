@@ -858,10 +858,14 @@ trap_with_arg() {
 # Cleanup temporary files
 remove_temporary_files() {
     debuglog "cleaning up temporary files"
+    if [ -n "${CHAIN_CACHE}" ] && [ "${CHAIN_DIR}" = "${CHAIN_CACHE}.d" ]; then
+        rm -f "${CHAIN_DIR}"/*.pem
+        rmdir "${CHAIN_DIR}"
+        CHAIN_DIR=''
+    fi
     # shellcheck disable=SC2086
     if [ -n "${TEMPORARY_FILES}" ]; then
-        TEMPORARY_FILES_TMP="$(echo "${TEMPORARY_FILES}" | tr '\s' '\n')"
-        debuglog "${TEMPORARY_FILES_TMP}"
+        debuglog "${TEMPORARY_FILES}"
         rm -f ${TEMPORARY_FILES}
     fi
 }
@@ -917,6 +921,19 @@ hours_until() {
 
     HU_DATE=$1
 
+    # Use one reference time for lifetime calculations on this endpoint.
+    # Revocation freshness checks must always obtain a fresh timestamp.
+    if [ "$2" = certificate ] && [ -n "${CERTIFICATE_NOW}" ]; then
+        now=${CERTIFICATE_NOW}
+    else
+        if [ "${DATETYPE}" = PERL ]; then
+            now=$(date +%s)
+        else
+            now=$("${DATEBIN}" +%s)
+        fi
+        if [ "$2" = certificate ]; then CERTIFICATE_NOW=${now}; fi
+    fi
+
     debuglog "Date computations: ${DATETYPE}"
 
     # we check if we are on a 32 bit system and if the date is beyond the max date
@@ -948,8 +965,6 @@ hours_until() {
         # new BSD date
 
         target_date=$(${DATEBIN} -jf "%b %d %T %Y %Z" "${HU_DATE}" +%s)
-        now=$(${DATEBIN} +%s)
-        HOURS_UNTIL=$(compute "(${target_date}-${now})/3600")
 
         ;;
 
@@ -969,10 +984,6 @@ hours_until() {
             debuglog "date converted with dconv: ${CONVERTED_DATE}"
 
             target_date=$(${DATEBIN} -j "${CONVERTED_DATE}" +%s)
-            now=$(${DATEBIN} +%s)
-            HOURS_UNTIL=$(compute "(${target_date}-${now})/3600")
-
-            debuglog "hours computed with ${DCONV_BIN}: ${HOURS_UNTIL}"
 
         elif date --help 2>&1 | "${GREP_BIN}" -q '\[\[\[\[\[\[cc\]yy\]mm\]dd\]HH\]MM\[\.SS\]\]'; then
 
@@ -984,8 +995,6 @@ hours_until() {
             debuglog "date converted with ${DCONV_BIN}: ${CONVERTED_DATE}"
 
             target_date=$(${DATEBIN} -j +%s "${CONVERTED_DATE}")
-            now=$(${DATEBIN} +%s)
-            HOURS_UNTIL=$(compute "(${target_date}-${now})/3600")
 
         else
             unknown "Unknown date(1) input format"
@@ -994,16 +1003,12 @@ hours_until() {
         ;;
 
     "BUSYBOX")
-        BUSYBOX_DATE=$(echo "${HU_DATE}" | sed 's/[ ][^ ]*$//')
+        BUSYBOX_DATE=${HU_DATE% *}
         debuglog "Computing number of hours until '${BUSYBOX_DATE}' (BusyBox compatible format)"
         target_date=$(${DATEBIN} -d "${BUSYBOX_DATE}" +%s)
-        now=$(${DATEBIN} +%s)
-        HOURS_UNTIL=$(compute "(${target_date}-${now})/3600")
         ;;
     "GNU")
         target_date=$(${DATEBIN} -d "${HU_DATE}" +%s)
-        now=$(${DATEBIN} +%s)
-        HOURS_UNTIL=$(compute "(${target_date}-${now})/3600")
         ;;
     "PERL")
 
@@ -1013,19 +1018,18 @@ hours_until() {
 
         # Warning: some shell script formatting tools will indent the EOF! (should be at position 0)
         if ! PERL_DATE=$(
-            perl - "${HU_DATE}" <<-"EOF"
+            perl - "${HU_DATE}" "${now}" <<-"EOF"
                                     use strict;
                                     use warnings;
                                     use Date::Parse;
                                     my $cert_date = str2time( $ARGV[0] );
-                                    my $hours = int (( $cert_date - time ) / 3600 + 0.5);
+                                    my $hours = int (( $cert_date - $ARGV[1] ) / 3600 + 0.5);
                                     print "$cert_date $hours\n";
 EOF
         ); then
             # something went wrong with the embedded Perl code: check the indentation of EOF
             unknown "Error computing the certificate validity with Perl"
         fi
-        now=$(date +%s)
         target_date=${PERL_DATE% *}
         HOURS_UNTIL=${PERL_DATE#* }
         ;;
@@ -1034,20 +1038,28 @@ EOF
         ;;
     esac
 
+    if [ "${DATETYPE}" != PERL ]; then
+        # On 32-bit systems even the difference of two timestamps can overflow.
+        if [ "${LONG_BIT_TMP}" = 64 ] && [ "${SCALE}" = 0 ] && [ -n "${target_date}" ] && [ -n "${now}" ]; then
+            HOURS_UNTIL=$(((target_date - now) / 3600))
+        else
+            HOURS_UNTIL=$(compute "(${target_date}-${now})/3600")
+        fi
+    fi
     DATE_SECONDS=${target_date}
     debuglog "Hours until ${HU_DATE}: ${HOURS_UNTIL}"
 
 }
 
 # Expiration checks may skip the leaf or only parse its end date.
-# Never cache the current time or a relative validity interval.
+# Cache absolute dates independently from the endpoint reference time.
 compute_leaf_lifetime() {
     if [ -z "${LEAF_END_SECONDS}" ]; then
-        hours_until "${DATE}"
+        hours_until "${DATE}" certificate
         LEAF_END_SECONDS=${DATE_SECONDS}
     fi
     if [ -z "${LEAF_START_SECONDS}" ]; then
-        hours_until "${START_DATE}"
+        hours_until "${START_DATE}" certificate
         LEAF_START_SECONDS=${DATE_SECONDS}
     fi
     leaf_lifetime=$((LEAF_END_SECONDS - LEAF_START_SECONDS))
@@ -1087,14 +1099,33 @@ duration_seconds() {
         }'
 }
 
-chain_pem() {
-    awk -v n="$1" '/^-----BEGIN CERTIFICATE-----/ {count++; active=1}
-        active && count==n {print}
-        /^-----END CERTIFICATE-----/ {if (count==n) exit; active=0}' "${CERT}"
+# Use a private directory beside the existing cache. Only numeric positions
+# become filenames. Never pass certificate data or paths as awk source.
+split_chain() {
+    mkdir -m 700 "${CHAIN_CACHE}.d" || unknown "Cannot create chain directory"
+    CHAIN_DIR=${CHAIN_CACHE}.d
+    NUM_CERTIFICATES=$(pem_dir="${CHAIN_DIR}" awk '
+        /^-----BEGIN CERTIFICATE-----/ {
+            if (active) exit 1
+            active = 1
+            n++
+            path = ENVIRON["pem_dir"] "/" n ".pem"
+        }
+        active {print > path}
+        active && /^-----END CERTIFICATE-----/ {close(path); active = 0}
+        END {if (active || !n) exit 1; print n}' "${CERT}") ||
+        unknown "Cannot split certificate chain"
 }
 
 list_contains() {
-    printf '%s\n' "$1" | "${GREP_BIN}" -F -x -q -e "$2"
+    [ -n "$1" ] || return 1
+    # Match one literal line, including values containing shell wildcards.
+    list_newline='
+'
+    case "${list_newline}${1}${list_newline}" in
+    *"${list_newline}${2}${list_newline}"*) return 0 ;;
+    *) return 1 ;;
+    esac
 }
 
 ################################################################################
@@ -1735,7 +1766,7 @@ parse_subject() {
     #   subject=C = ES, ST = Madrid, L = Madrid, jurisdictionC = ES, O = Ibermutua Mutua Colaboradora con la Seguridad Social N\C3\BAmero 274, businessCategory = Private Organization, serialNumber = 1998-02-18, CN = www.ibermutua.es
     # if the field could contain UTF-8 characters (and -nameopt utf8 is specified) there it no space around =
 
-    if echo "${SUBJECT}" | "${GREP_BIN}" -q '^subject=[ ][/]'; then
+    if [ "${SUBJECT#subject= /}" != "${SUBJECT}" ]; then
 
         # old format
         debuglog "  old format separated by /"
@@ -1774,10 +1805,10 @@ parse_subject() {
 cache_chain() {
     LEAF_CACHE_ROW=''
     chain_element=''
-    cache_count=$("${GREP_BIN}" -c -F -- '-----BEGIN CERTIFICATE-----' "${CERT}")
+    split_chain
     cache_i=1
-    while [ "${cache_i}" -le "${cache_count}" ]; do
-        cache_record=$(chain_pem "${cache_i}" | "${OPENSSL}" x509 -noout -subject -issuer -dates -serial -nameopt oneline,esc_ctrl) ||
+    while [ "${cache_i}" -le "${NUM_CERTIFICATES}" ]; do
+        cache_record=$("${OPENSSL}" x509 -in "${CHAIN_DIR}/${cache_i}.pem" -noout -subject -issuer -dates -serial -nameopt oneline,esc_ctrl) ||
             unknown "Cannot parse chain element ${cache_i}"
         cache_row=$(printf '%s\n' "${cache_record}" | awk '
             /^subject=/ {sub(/^subject= */,""); subject=$0}
@@ -1795,6 +1826,16 @@ cache_chain() {
         fi
         cache_i=$((cache_i + 1))
     done
+
+    # Only file checks suppress equivalent entries. The expensive public
+    # key and SAN comparison still runs for every possible duplicate.
+    DUPLICATE_POSITIONS=''
+    if [ -n "${FILE}" ] && [ "${NUM_CERTIFICATES}" -gt 1 ]; then
+        DUPLICATE_POSITIONS=$(awk -F '\t' '
+            {key[NR]=$1 FS $2; count[key[NR]]++}
+            END {for (i=1; i<=NR; i++) if (count[key[i]]>1) print i}' "${CHAIN_CACHE}") ||
+            unknown "Cannot index certificate identities"
+    fi
 }
 
 leaf_text() {
@@ -2419,12 +2460,10 @@ strict_ocsp() {
         prepend_critical_message "No OCSP responder for certificate element ${el_number}"
         return
     fi
-    create_temporary_file
-    strict_issuer=${TEMPFILE}
     issuer_index=1
     ISSUER_TIME_OPTION=''
     while [ "${issuer_index}" -le "${NUM_CERTIFICATES}" ]; do
-        chain_pem "${issuer_index}" >"${strict_issuer}"
+        strict_issuer=${CHAIN_DIR}/${issuer_index}.pem
         if issuer_matches "${strict_issuer}"; then
             break
         fi
@@ -2921,6 +2960,14 @@ checkend() {
 
 }
 
+# Split only the two internal separators. Diagnostics can contain colons.
+split_expiry_message() {
+    IDENTITY_TMP=${1%%:*}
+    MESSAGE_TMP=${1#*:}
+    REPLACE_CURRENT_MESSAGE=${MESSAGE_TMP%%:*}
+    MESSAGE_TMP=${MESSAGE_TMP#*:}
+}
+
 # A certificate valid past the largest enabled threshold also passes all
 # shorter checks. Keep OpenSSL as the authority, including at the boundary.
 classify_expiry() {
@@ -2963,8 +3010,7 @@ check_cert_end_date() {
     # A shared CN alone cannot identify equivalent certificates. If the
     # provider cannot expose SANs, keep the entries distinct.
     element_identity="position-${el_number}"
-    if [ -n "${FILE}" ] && [ -n "${CHAIN_CACHE}" ] && [ "${OPENSSL_COMMAND}" = x509 ] &&
-        awk -F '\t' -v n="${el_number}" '{key[NR]=$1 FS $2; count[key[NR]]++} END {exit !(count[key[n]]>1)}' "${CHAIN_CACHE}"; then
+    if [ "${OPENSSL_COMMAND}" = x509 ] && list_contains "${DUPLICATE_POSITIONS}" "${el_number}"; then
         if identity_fields=$(printf '%s\n' "$1" | "${OPENSSL}" x509 -noout -nameopt RFC2253 \
             -subject -issuer -pubkey -ext subjectAltName 2>/dev/null) &&
             printf '%s\n' "${identity_fields}" | grep -q 'Subject Alternative Name'; then
@@ -2982,7 +3028,7 @@ check_cert_end_date() {
     if [ -z "${ELEM_END_DATE}" ]; then
         unknown "Missing expiration date for certificate element ${el_number}"
     fi
-    hours_until "${ELEM_END_DATE}"
+    hours_until "${ELEM_END_DATE}" certificate
     if [ "${el_number}" -eq 1 ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
         LEAF_END_SECONDS=${DATE_SECONDS}
     fi
@@ -2991,7 +3037,11 @@ check_cert_end_date() {
 
     # Do not round to hours before checking CRLs or maximum validity.
     ELEM_SECONDS_VALID=$((DATE_SECONDS - now))
-    ELEM_DAYS_VALID=$(compute "${ELEM_SECONDS_VALID}/86400")
+    if [ "${SCALE}" = 0 ] && [ "${LONG_BIT_TMP}" = 64 ]; then
+        ELEM_DAYS_VALID=$((ELEM_SECONDS_VALID / 86400))
+    else
+        ELEM_DAYS_VALID=$(compute "${ELEM_SECONDS_VALID}/86400")
+    fi
 
     if [ -n "${PROMETHEUS}" ]; then
         PROM_CN=$(prometheus_label "${CN}")
@@ -3036,7 +3086,7 @@ check_cert_end_date() {
         if [ -z "${ELEM_START_DATE}" ]; then
             unknown "Missing start date for certificate element ${el_number}"
         fi
-        hours_until "${ELEM_START_DATE}"
+        hours_until "${ELEM_START_DATE}" certificate
         if [ "${el_number}" -eq 1 ] && [ "${OPENSSL_COMMAND}" = x509 ]; then
             LEAF_START_SECONDS=${DATE_SECONDS}
         fi
@@ -3089,7 +3139,7 @@ check_cert_end_date() {
                 DAYS_AGO='less than a day ago'
             else
                 # remove decimals
-                ELEM_DAYS_VALID=$(echo "${ELEM_DAYS_VALID}" | sed -e 's/[.].*//')
+                ELEM_DAYS_VALID=${ELEM_DAYS_VALID%%.*}
                 DAYS_AGO="$((-ELEM_DAYS_VALID)) days ago"
             fi
             debuglog "CRITICAL: certificate element ${el_number} (${element_cn}) is expired (was valid until ${ELEM_END_DATE}, ${DAYS_AGO})"
@@ -5489,6 +5539,8 @@ main() {
     SHOW_CHAIN=''
     SHOW_TIMINGS=''
     CHAIN_CACHE=''
+    CHAIN_DIR=''
+    DUPLICATE_POSITIONS=''
     LEAF_TEXT=''
     FINE_CLOCK=''
     REPORT_FILE=''
@@ -6053,6 +6105,7 @@ run_check() {
 }
 
 check_endpoint() {
+    CERTIFICATE_NOW=''
     if [ -n "${SHOW_TIMINGS}" ]; then dns_start=$(clock_ms); fi
     # Check if the host can be resolved
 
@@ -6755,10 +6808,14 @@ sys.exit(0 if sys.version_info >= (3, 4) and hasattr(ssl, "SSLWantReadError") an
 
         debuglog 'checking date version'
 
-        if "${DATEBIN}" --version 2>&1 | "${GREP_BIN}" -E -q '(GNU|uutils)'; then
-            DATETYPE='GNU'
-        elif "${DATEBIN}" --version 2>&1 | "${GREP_BIN}" -F -q BusyBox; then
-            DATETYPE='BUSYBOX'
+        date_version=$("${DATEBIN}" --version 2>&1) || :
+        case "${date_version}" in
+        *GNU* | *uutils*) DATETYPE='GNU' ;;
+        *BusyBox*) DATETYPE='BUSYBOX' ;;
+        *) DATETYPE='' ;;
+        esac
+        if [ -n "${DATETYPE}" ]; then
+            debuglog "Detected ${DATETYPE} date"
         elif [ "$("${DATEBIN}" -jf "%b %d %T %Y %Z" "Jan 01 00:00:00 2000 GMT" +%s 2>/dev/null)" = 946684800 ]; then
             DATETYPE='BSD'
         elif "${DATEBIN}" -j +%s >/dev/null 2>&1 && DCONV_BIN=$(command -v dconv); then
@@ -7578,8 +7635,6 @@ EOF
         # Extract the issuers
         debuglog "Extracting issuers"
 
-        # count the certificates in the chain
-        NUM_CERTIFICATES=$("${GREP_BIN}" -F -c -- "-BEGIN CERTIFICATE-" "${CERT}")
         debuglog "  Number of certificates in the chain: ${NUM_CERTIFICATES}"
 
         debuglog "Checking certificate chain"
@@ -7617,7 +7672,7 @@ EOF
                 ISSUERS="${ISSUERS}
 "
             fi
-            CERT_ELEMENT=$(chain_pem "${CERT_IN_CHAIN}")
+            CERT_ELEMENT=$(cat "${CHAIN_DIR}/${CERT_IN_CHAIN}.pem") || unknown "Cannot read chain element ${CERT_IN_CHAIN}"
 
             # get the organization and common name
 
@@ -8093,7 +8148,7 @@ EOF
             if [ "${elem_number}" -lt "${CHAIN_START}" ] || list_contains "${SKIP_ELEMENT}" "${elem_number}"; then
                 continue
             fi
-            chain_element=$(chain_pem "${elem_number}")
+            chain_element=$(cat "${CHAIN_DIR}/${elem_number}.pem") || unknown "Cannot read chain element ${elem_number}"
             if [ -z "${NOEXP}" ]; then
                 check_cert_end_date "${chain_element}" "${elem_number}"
             fi
@@ -8115,9 +8170,7 @@ EOF
         if [ -n "${CN_EXPIRED_CRITICAL}" ]; then
             while IFS= read -r critical; do
 
-                IDENTITY_TMP=$(echo "${critical}" | sed 's/:.*//')
-                REPLACE_CURRENT_MESSAGE=$(echo "${critical}" | sed -e 's/^[^:]*://' -e 's/:.*//')
-                MESSAGE_TMP=$(echo "${critical}" | sed 's/^[^:]*:[^:]*://')
+                split_expiry_message "${critical}"
 
                 # check if the warning is overridden by an equivalent certificate in the same file
                 if list_contains "${VALID_IDENTITIES}" "${IDENTITY_TMP}"; then
@@ -8138,9 +8191,7 @@ INPUT
         if [ -n "${CN_EXPIRED_WARNING}" ]; then
             while IFS= read -r warning; do
 
-                IDENTITY_TMP=$(echo "${warning}" | sed 's/:.*//')
-                REPLACE_CURRENT_MESSAGE=$(echo "${warning}" | sed -e 's/^[^:]*://' -e 's/:.*//')
-                MESSAGE_TMP=$(echo "${warning}" | sed 's/^[^:]*:[^:]*://')
+                split_expiry_message "${warning}"
 
                 # check if the warning is overridden by an equivalent certificate in the same file
                 if list_contains "${VALID_IDENTITIES}" "${IDENTITY_TMP}"; then

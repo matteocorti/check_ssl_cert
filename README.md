@@ -501,6 +501,17 @@ Chain positions keep their original numbers with `--skip-element` and
 `--last-element-only`. A single certificate and a CRL use the standard
 thresholds. Chain overrides leave trust and revocation checks unchanged.
 
+The plugin splits the chain once per endpoint in a private directory under
+the configured temporary directory. It removes the split files during
+cleanup. The original position of each certificate determines its filename
+and its place in the report. Repeated subject and issuer names only identify
+candidates for duplicate checks.
+
+Reported validity intervals for a chain use one reference time. OCSP and
+CRL freshness checks and execution timeouts use independent clock readings.
+Integer hour and day conversions use shell arithmetic on 64-bit systems.
+Keep `bc` installed for fractional precision and other calculations.
+
 For example, a cross-signed CA with 396 days left out of 2,779 has 14.25%
 remaining. The default inheritance would trigger the 25% warning. With the
 options above, the CA first triggers a warning at 30 days.

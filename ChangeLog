@@ -1,5 +1,17 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (split_chain, cache_chain): Split PEM chains once
+        per endpoint and index duplicate subject and issuer pairs once.
+        Reuse the split files for issuer, expiry and OCSP checks.
+        * check_ssl_cert (hours_until, check_cert_end_date): Share a
+        reference time for certificate validity and use shell arithmetic
+        for whole hours and days on 64-bit systems.
+        * check_ssl_cert (list_contains, split_expiry_message): Skip empty
+        lists and use literal shell matching and parameter expansion.
+        * test/unit_tests.sh: Exercise chain reuse, cleanup, duplicates,
+        timestamp scope, precision, list matching and expiry diagnostics.
+        * README.md, NEWS.md, RELEASE_NOTES.md: Document these changes.
+
         * check_ssl_cert (classify_expiry, check_cert_end_date): Check the
         largest active threshold first and skip redundant OpenSSL calls.
         * check_ssl_cert (extract_cert_attribute, check_endpoint): Reuse

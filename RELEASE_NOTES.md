@@ -1,5 +1,16 @@
 ## check_ssl_cert 2.111.2
 
+The plugin splits each PEM chain once into a private temporary directory
+and reuses the files for issuer, expiration and OCSP checks. It indexes
+potential duplicate certificates once and still verifies their identities
+before suppressing duplicate diagnostics.
+
+Certificate lifetime calculations use a common reference time per endpoint.
+Revocation checks and timeouts continue to read the current clock. Whole
+hours and days use shell arithmetic on 64-bit systems. Fractional calculations
+retain their configured precision. Empty selection lists and simple text
+operations no longer require external filters.
+
 Healthy X.509 certificates now need one expiration check per chain element
 instead of three with the default thresholds. The plugin still distinguishes
 expired certificates from those inside the critical window. Already expired

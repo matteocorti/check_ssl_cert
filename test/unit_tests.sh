@@ -2321,7 +2321,77 @@ testExpirationConversions() {
     assertEquals 'zero' 0 "$(days_to_seconds 000)"
 }
 
+# The test sets its own plugin state inside an isolated subshell.
+# shellcheck disable=SC2034,SC2329,SC2030,SC2031,SC2317
+testSplitChainCache() (
+    cache_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+    CERT="${cache_dir}/input" CHAIN_CACHE="${cache_dir}/index"
+    FILE="${CERT}" TEMPORARY_FILES='' CHAIN_DIR=''
+    trap 'remove_temporary_files; rm -f "${CERT}" "${CHAIN_CACHE}"; rmdir "${cache_dir}"' EXIT
+    # Duplicate positions must refer to the original file, even with preamble text.
+    echo preamble >"${CERT}"
+    cat corti.li.pem corti.li.pem >>"${CERT}"
+    cache_chain
+    assertEquals 'chain length' 4 "${NUM_CERTIFICATES}" || exit 1
+    assertEquals 'duplicate positions' "$(printf '1\n2\n3\n4')" "${DUPLICATE_POSITIONS}" || exit 1
+    cmp "${CHAIN_DIR}/1.pem" "${CHAIN_DIR}/3.pem" || exit 1
+    cmp "${CHAIN_DIR}/2.pem" "${CHAIN_DIR}/4.pem" || exit 1
+    remove_temporary_files
+    assertFalse 'split files cleaned up' "[ -d '${CHAIN_CACHE}.d' ]" || exit 1
+    : >"${CHAIN_CACHE}"
+    cp corti.li.pem "${CERT}"
+    cache_chain
+    assertEquals 'no stale duplicates' '' "${DUPLICATE_POSITIONS}" || exit 1
+    remove_temporary_files
+    echo '-----BEGIN CERTIFICATE-----' >>"${CERT}"
+    (unknown() { exit 3; }; split_chain)
+    assertEquals 'incomplete chain' 3 "$?" || exit 1
+    CHAIN_DIR=${CHAIN_CACHE}.d
+)
+
+# The test sets its own plugin state inside an isolated subshell.
+# shellcheck disable=SC2034,SC2329,SC2030,SC2031,SC2317
+testCertificateClock() (
+    clock_dir=$(mktemp -d "${TMPDIR}/XXXXXX") || exit 1
+    trap 'rm -f "${clock_dir}/date" "${clock_dir}/calls"; rmdir "${clock_dir}"' EXIT
+    export DATEBIN="${clock_dir}/date" DATETYPE=GNU LONG_BIT_TMP=64 SCALE=0 CERTIFICATE_NOW=''
+    cat >"${DATEBIN}" <<'EOF_CLOCK'
+#!/bin/sh
+if [ "$1" = +%s ]; then
+    echo tick >>"${0%/*}/calls"
+    echo 10000
+else
+    echo "$2"
+fi
+EOF_CLOCK
+    chmod +x "${DATEBIN}"
+    BCBIN=false hours_until 15400 certificate
+    assertEquals 'truncate positive hours' 1 "${HOURS_UNTIL}" || exit 1
+    BCBIN=false hours_until 4600 certificate
+    assertEquals 'truncate negative hours' -1 "${HOURS_UNTIL}" || exit 1
+    assertEquals 'one clock read per chain' tick "$(cat "${clock_dir}/calls")" || exit 1
+    hours_until 15400
+    assertEquals 'fresh revocation clock' "$(printf 'tick\ntick')" "$(cat "${clock_dir}/calls")" || exit 1
+    BCBIN=$(command -v bc) SCALE=2 hours_until 15400 certificate
+    assertEquals 'fractional hours' 1.50 "${HOURS_UNTIL}" || exit 1
+)
+
+testExpiryMessageFields() (
+    split_expiry_message 'position-1:yes:host:443: expired'
+    assertEquals 'identity' position-1 "${IDENTITY_TMP}" || exit 1
+    assertEquals 'replacement' yes "${REPLACE_CURRENT_MESSAGE}" || exit 1
+    assertEquals 'preserve colons' 'host:443: expired' "${MESSAGE_TMP}" || exit 1
+    split_expiry_message 'position-2::second'
+    assertEquals 'empty field' '' "${REPLACE_CURRENT_MESSAGE}" || exit 1
+)
+
 testExactChainMatches() {
+    list_contains '' 1
+    assertEquals 'empty list' 1 $?
+    list_contains 'a[1]' 'a[1]'
+    assertEquals 'literal brackets' 0 $?
+    list_contains 'example.org' '*.org'
+    assertEquals 'wildcards are not patterns' 1 $?
     list_contains '10' 1
     assertEquals 'element 10 must not skip 1' 1 $?
     list_contains '10
