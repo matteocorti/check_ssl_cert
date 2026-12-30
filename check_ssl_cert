@@ -2019,6 +2019,18 @@ extract_cert_attribute() {
 
 }
 
+# The timeout budget covers the entire check, including the command just run.
+report_timeout() {
+    NOW=$(date +%s)
+    ELAPSED=$((NOW - START_TIME))
+    timeout_message="Timeout after ${ELAPSED} seconds"
+    if [ "${ELAPSED}" -eq 1 ]; then
+        timeout_message="Timeout after 1 second"
+    fi
+    prepend_critical_message "${timeout_message}"
+    critical "${SHORTNAME} CRITICAL: ${timeout_message}${TIMEOUT_REASON}"
+}
+
 ################################################################################
 # Executes command with a timeout
 # Params:
@@ -2027,7 +2039,7 @@ extract_cert_attribute() {
 #   $3 where to put the stderr (empty: /dev/null)
 #   $4... command and arguments
 # if ${TIMEOUT_REASON} is set, it is added to the error message
-# Returns 1 if timed out 0 otherwise
+# Exits CRITICAL on timeout, otherwise returns the command status.
 exec_with_timeout() {
 
     NOW=$(date +%s)
@@ -2045,8 +2057,7 @@ exec_with_timeout() {
 
     if [ "${CURRENT_TIMEOUT}" -lt 1 ]; then
         # the timeout is already reached (before executing the command)
-        prepend_critical_message "Timeout after ${ELAPSED} seconds"
-        critical "${SHORTNAME} CRITICAL: Timeout after ${ELAPSED} seconds${TIMEOUT_REASON}"
+        report_timeout
     fi
 
     INFILE=/dev/null
@@ -2084,8 +2095,7 @@ exec_with_timeout() {
 
         # because of the execution in the background we get a 137 for a timeout
         if [ "${RET}" -eq 137 ] || [ "${RET}" -eq 124 ]; then
-            prepend_critical_message "Timeout after ${ELAPSED} seconds"
-            critical "${SHORTNAME} CRITICAL: Timeout after ${ELAPSED} seconds${TIMEOUT_REASON}"
+            report_timeout
         elif [ "${RET}" -eq 125 ]; then
             prepend_critical_message "execution of $* failed"
         elif [ "${RET}" -eq 126 ]; then
@@ -2110,8 +2120,9 @@ exec_with_timeout() {
 set echo \"-noecho\"
 set timeout ${CURRENT_TIMEOUT}
 
-# spawn the process
-spawn -noecho sh -c {exec "\$@" <"\$EXEC_INFILE" >"\$EXEC_OUTFILE" 2>"\$EXEC_ERRFILE"} sh {*}\$argv
+# Keep the terminal open on fd 3. Otherwise redirection causes early EOF
+# and the following wait can block beyond the timeout.
+spawn -noecho sh -c {exec "\$@" 3>&1 <"\$EXEC_INFILE" >"\$EXEC_OUTFILE" 2>"\$EXEC_ERRFILE"} sh {*}\$argv
 
 expect {
   timeout { exit ${TIMEOUT_ERROR_CODE} }
@@ -2137,8 +2148,7 @@ EOT
         debuglog "expect returned ${RET}"
 
         if [ "${RET}" -eq "${TIMEOUT_ERROR_CODE}" ]; then
-            prepend_critical_message "Timeout after ${ELAPSED} seconds"
-            critical "${SHORTNAME} CRITICAL: Timeout after ${ELAPSED} seconds${TIMEOUT_REASON}"
+            report_timeout
         fi
 
         return "${RET}"

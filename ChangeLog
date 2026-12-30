@@ -1,5 +1,12 @@
 2026-12-30  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (exec_with_timeout, report_timeout): Report
+        elapsed time after timeout and use the singular for one second.
+        Keep the expect terminal open across stream redirections.
+        * test/unit_tests.sh: Cover elapsed time and expect timeouts.
+        * test/integration_tests.sh: Use a local certificate for numeric
+        arguments and check both exit status and precision.
+
         * .github/run-vm-proxy.sh, .github/workflows/unit_tests.yml:
         Separate reverse forwarding from the VM test session. Log
         startup, guest completion, SSH return and tunnel cleanup.

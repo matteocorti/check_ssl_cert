@@ -481,6 +481,58 @@ testGroupedVariablesError() {
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
+# Shell functions below are used by the sourced plugin.
+# shellcheck disable=SC2034,SC2329,SC2317,SC2030
+testTimeoutDiagnostics() (
+    SHORTNAME=SSL_CERT
+    GREP_BIN=$(command -v grep)
+    DEBUG=0
+    START_TIME=100
+    TIMEOUT_REASON='fetching certificate'
+    prepend_critical_message() { :; }
+    critical() { echo "$1"; exit 2; }
+    # The command starts one second into the check and times out at 30.
+    date() {
+        if [ -z "${RET}" ]; then echo 101; else echo 130; fi
+    }
+    fake_timeout() { return "${timeout_status}"; }
+    expect() { cat >/dev/null; return 42; }
+    RET=''
+    TIMEOUT_BIN=fake_timeout
+    EXPECT=expect
+    TIMEOUT=30
+    for timeout_status in 124 137 42; do
+        if [ "${timeout_status}" = 42 ]; then TIMEOUT_BIN=''; fi
+        output=$(exec_with_timeout '' '' '' true)
+        assertEquals "timeout status ${timeout_status}" 2 "$?" || exit 1
+        assertEquals "elapsed time for ${timeout_status}" 'SSL_CERT CRITICAL: Timeout after 30 seconds (fetching certificate)' "${output}" || exit 1
+    done
+    TIMEOUT=1
+    TIMEOUT_REASON=''
+    output=$(exec_with_timeout '' '' '' true)
+    assertEquals 'already timed out' 2 "$?" || exit 1
+    assertEquals 'singular second' 'SSL_CERT CRITICAL: Timeout after 1 second' "${output}" || exit 1
+)
+
+# With all three standard streams redirected, expect must still observe
+# the timeout instead of seeing EOF and waiting for a successful exit.
+# shellcheck disable=SC2034,SC2329,SC2317,SC2030
+testExpectTimeout() (
+    EXPECT=$(command -v expect) || exit 0
+    TIMEOUT_BIN=''
+    TIMEOUT=1
+    TIMEOUT_REASON='fetching certificate'
+    GREP_BIN=$(command -v grep)
+    SHORTNAME=SSL_CERT
+    DEBUG=0
+    prepend_critical_message() { :; }
+    critical() { echo "$1"; exit 2; }
+    START_TIME=$(date +%s)
+    output=$(exec_with_timeout '' '' '' sleep 3)
+    assertEquals 'expect must enforce the timeout' 2 "$?" || exit 1
+    assertContains 'expect timeout context' "${output}" '(fetching certificate)' || exit 1
+)
+
 testTimeOut() {
     # shellcheck disable=SC2086
     ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H gmail.com --protocol imap --port 993 --timeout 1 --ignore-exp

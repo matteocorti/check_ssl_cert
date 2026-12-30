@@ -146,6 +146,7 @@ oneTimeSetUp() {
     OK=0
     NOT_OK=1
 
+    NUMERIC_CERT=''
     COUNTER=1
     START_TIME=$(date +%s)
 
@@ -264,72 +265,61 @@ setUp() {
 ##############################################################################
 # Tests
 
+# Generate one certificate per suite, including when a single test is selected.
+checkNumericOption() {
+    if [ -z "${NUMERIC_CERT}" ]; then
+        createSelfSignedCertificate 90 >/dev/null
+        NUMERIC_CERT=${CERTIFICATE}
+    fi
+    numeric_expected=$1
+    shift
+    # shellcheck disable=SC2086
+    numeric_output=$("${SCRIPT}" ${TEST_DEBUG} -f "${NUMERIC_CERT}" --selfsigned --allow-empty-san --ignore-sig-alg \
+        --assume-online --do-not-resolve --ignore-ocsp --ignore-crl --ignore-sct "$@")
+    numeric_status=$?
+    assertEquals "numeric options $*: ${numeric_output}" "${numeric_expected}" "${numeric_status}"
+}
+
 testIntegerOK() {
-    # shellcheck disable=SC2086,SC2154
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 2 --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
+    checkNumericOption "${NAGIOS_OK}" --precision 2
 }
 
 testIntegerNotOK() {
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 2.2 --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 2.a --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
+    checkNumericOption "${NAGIOS_UNKNOWN}" --precision 2.2
+    checkNumericOption "${NAGIOS_UNKNOWN}" --precision 2.a
 }
 
 testFloatOK() {
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 2.2 --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
+    checkNumericOption "${NAGIOS_OK}" --critical 2.2
 }
 
 testFloatNotOK() {
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 2.2a --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical .2 --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
+    checkNumericOption "${NAGIOS_UNKNOWN}" --critical 2.2a
+    checkNumericOption "${NAGIOS_UNKNOWN}" --critical .2
+}
+
+checkNumericPrecision() {
+    numeric_pattern=$1
+    shift
+    checkNumericOption "${NAGIOS_OK}" "$@" || return 1
+    echo "${numeric_output}" | grep -Eq "in ${numeric_pattern} days"
+    assertEquals "unexpected precision: ${numeric_output}" "${OK}" "$?"
 }
 
 testPrecision() {
-    # if nothing is specified integers should be used
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --ignore-exp | grep -q -E 'in [0-9]*[.]'
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NOT_OK}" "${EXIT_CODE}"
+    checkNumericPrecision '[0-9]+'
 }
 
 testPrecisionCW() {
-    # if critical or warning is not an integer we should switch to floating point
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 1.5 | grep -q -E 'in [0-9]*[.][0-9]{2}'
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${OK}" "${EXIT_CODE}"
+    checkNumericPrecision '[0-9]+[.][0-9]{2}' --critical 1.5
 }
 
 testPrecision4() {
-    # we force a precision of 4
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --precision 4 --critical 1 | grep -q -E 'in [0-9]*[.][0-9]{4}'
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${OK}" "${EXIT_CODE}"
+    checkNumericPrecision '[0-9]+[.][0-9]{4}' --precision 4 --critical 1
 }
 
 testPrecision0() {
-    # we force integers even if critical is a floating point
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${GITHUB_OPTIONS} --rootcert-file cabundle.crt -H www.github.com --critical 1.5 --precision 0 | grep -q -E 'in [0-9]*[.]'
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NOT_OK}" "${EXIT_CODE}"
+    checkNumericPrecision '[0-9]+' --critical 1.5 --precision 0
 }
 
 testInfo() {
