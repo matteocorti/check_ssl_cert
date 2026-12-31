@@ -1,5 +1,9 @@
 2026-12-31  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh (startTestServer): Allow more time for
+        cold Python TLS server startup on macOS and distinguish early
+        exits from readiness timeouts.
+
         * check_ssl_cert (exec_with_timeout): Report SIGTERM status 143
         as a timeout only when the check deadline has elapsed.
         * test/unit_tests.sh: Cover both SIGTERM cases and include the

@@ -1056,24 +1056,37 @@ startTestServer() {
             fail "Python 3 is required for the LibreSSL loopback test server"
             return 1
         fi
+        # Cold Python and ssl imports can exceed five seconds on macOS CI.
+        server_poll_limit=200
+        server_backend=Python
         "${PYTHON3}" ./tls_server.py "${CERT}" "${KEY}" >"${TEST_SERVER_LOG}" 2>&1 &
     else
+        server_poll_limit=50
+        server_backend=OpenSSL
         "${OPENSSL}" s_server -accept 127.0.0.1:0 -cert "${CERT}" -key "${KEY}" -www >"${TEST_SERVER_LOG}" 2>&1 &
     fi
     TEST_SERVER_PID=$!
     TEST_SERVER_PORT=""
     ATTEMPTS=0
-    while [ "${ATTEMPTS}" -lt 50 ] && kill -0 "${TEST_SERVER_PID}" 2>/dev/null; do
+    while kill -0 "${TEST_SERVER_PID}" 2>/dev/null; do
         TEST_SERVER_PORT=$(sed -n 's/^ACCEPT 127\.0\.0\.1:\([1-9][0-9]*\)$/\1/p' "${TEST_SERVER_LOG}")
-        if [ -n "${TEST_SERVER_PORT}" ]; then
+        if [ -n "${TEST_SERVER_PORT}" ] || [ "${ATTEMPTS}" -ge "${server_poll_limit}" ]; then
             break
         fi
         ATTEMPTS=$((ATTEMPTS + 1))
         sleep 0.1
     done
     if [ -z "${TEST_SERVER_PORT}" ]; then
-        stopTestServer
-        fail "Local TLS server did not start: $(cat "${TEST_SERVER_LOG}")"
+        if kill -0 "${TEST_SERVER_PID}" 2>/dev/null; then
+            server_failure="did not announce its port after ${ATTEMPTS} polls"
+            stopTestServer
+        else
+            server_status=0
+            wait "${TEST_SERVER_PID}" || server_status=$?
+            TEST_SERVER_PID=""
+            server_failure="exited before announcing its port (status ${server_status})"
+        fi
+        fail "Local ${server_backend} TLS server ${server_failure}: $(cat "${TEST_SERVER_LOG}")"
         return 1
     fi
 }
