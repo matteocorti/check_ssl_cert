@@ -576,8 +576,11 @@ EOF
     expect() { cat >/dev/null; return 42; }
     RET=''
     EXPECT=expect
+    TIMEOUT=31
+    (exec_with_timeout '' '' '' 143) >"${timeout_log}"
+    assertEquals 'early SIGTERM is not a timeout' 143 "$?" || exit 1
     TIMEOUT=30
-    for timeout_status in 124 137 42; do
+    for timeout_status in 124 137 143 42; do
         if [ "${timeout_status}" = 42 ]; then TIMEOUT_BIN=''; fi
         (exec_with_timeout '' '' '' "${timeout_status}") >"${timeout_log}"
         assertEquals "timeout status ${timeout_status}" 2 "$?" || exit 1
@@ -613,7 +616,7 @@ testExpectTimeout() (
 testTimeOut() {
     # IMAP waits for a greeting while the TLS listener waits for a ClientHello.
     checkLoopback "${NAGIOS_CRITICAL}" --protocol imap --timeout 1 --ignore-exp
-    assertContains "IMAP timeout" "${loopback_output}" "Timeout"
+    assertContains "IMAP timeout: ${loopback_output}" "${loopback_output}" "Timeout"
 }
 
 testRequiredProgramFile() {

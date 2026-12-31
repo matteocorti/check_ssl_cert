@@ -2172,6 +2172,13 @@ exec_with_timeout() {
         # because of the execution in the background we get a 137 for a timeout
         if [ "${RET}" -eq 137 ] || [ "${RET}" -eq 124 ]; then
             report_timeout
+        elif [ "${RET}" -eq 143 ]; then
+            # BusyBox timeout can leave wait reporting SIGTERM (128 + 15).
+            # Preserve an unrelated SIGTERM before the check's deadline.
+            NOW=$(date +%s)
+            if [ "$((NOW - START_TIME))" -ge "${TIMEOUT}" ]; then
+                report_timeout
+            fi
         elif [ "${RET}" -eq 125 ]; then
             prepend_critical_message "execution of $* failed"
         elif [ "${RET}" -eq 126 ]; then

@@ -1,5 +1,10 @@
 2026-12-31  Matteo Corti  <matteo@corti.li>
 
+        * check_ssl_cert (exec_with_timeout): Report SIGTERM status 143
+        as a timeout only when the check deadline has elapsed.
+        * test/unit_tests.sh: Cover both SIGTERM cases and include the
+        plugin output in IMAP timeout assertion failures.
+
         * test/unit_tests.sh: Reuse RSA keys by role and cache identical
         certificates within a worker. Use loopback TLS and local fixtures
         for unit checks. Wait only when still in the issue second.
