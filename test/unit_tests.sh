@@ -67,21 +67,29 @@ cleanup_temporary_test_files() {
     trap - ${SIGNALS}
 }
 
-createSelfSignedCertificate() {
-
-    DAYS=$1
-    COMMON_NAME=${2:-localhost}
-
-    if [ -z "${DAYS}" ]; then
-        DAYS=30 # default
+# Each worker owns a private directory. Keep separate signing identities
+# for each role, even when root, intermediate and leaf all use RSA.
+fixtureRSAKey() {
+    TEMPFILE="${FIXTURES}/$1.key"
+    if [ ! -s "${TEMPFILE}" ]; then
+        "${OPENSSL}" genrsa -out "${TEMPFILE}.new" 2048 2>/dev/null &&
+            mv "${TEMPFILE}.new" "${TEMPFILE}" || exit 1
     fi
+}
 
-    create_temporary_test_file
-    CONFIGURATION=${TEMPFILE}
-    create_temporary_test_file
+createSelfSignedCertificate() {
+    DAYS=${1:-30}
+    COMMON_NAME=${2:-localhost}
+    # The CRL cache test rewrites its certificate and configuration.
+    fixture_name=${3:-${COMMON_NAME}-${DAYS}}
+    fixtureRSAKey "self-${COMMON_NAME}"
     KEY=${TEMPFILE}
-    create_temporary_test_file
-    CERTIFICATE=${TEMPFILE}
+    CONFIGURATION="${FIXTURES}/${fixture_name}.cnf"
+    CERTIFICATE="${FIXTURES}/${fixture_name}.pem"
+    if [ -s "${CERTIFICATE}" ]; then
+        echo "${CERTIFICATE}"
+        return
+    fi
 
     cat <<EOT >"${CONFIGURATION}"
 [ req ]
@@ -109,9 +117,8 @@ subjectKeyIdentifier = hash
 subjectAltName = @alternate_names
 EOT
 
-    ${OPENSSL} genrsa -out "${KEY}" 2048 >/dev/null 2>&1
-
-    ${OPENSSL} req -new -x509 -key "${KEY}" -out "${CERTIFICATE}" -days "${DAYS}" -config "${CONFIGURATION}"
+    "${OPENSSL}" req -new -x509 -key "${KEY}" -out "${CERTIFICATE}.new" -days "${DAYS}" -config "${CONFIGURATION}" &&
+        mv "${CERTIFICATE}.new" "${CERTIFICATE}" || exit 1
 
     echo "${CERTIFICATE}"
 
@@ -119,10 +126,10 @@ EOT
 
 createTestKey() {
     # $1 key type: rsa or the name of an elliptic curve
-    create_temporary_test_file
     if [ "$1" = 'rsa' ]; then
-        ${OPENSSL} genrsa -out "${TEMPFILE}" 2048 >/dev/null 2>&1
+        fixtureRSAKey "$2"
     else
+        create_temporary_test_file
         ${OPENSSL} ecparam -name "$1" -genkey -noout -out "${TEMPFILE}"
     fi
 }
@@ -134,11 +141,11 @@ createTestKey() {
 # the chain is stored in ${CHAIN} and the root certificate in ${ROOT}
 createTestChain() {
 
-    createTestKey "$1"
+    createTestKey "$1" root
     ROOT_KEY=${TEMPFILE}
-    createTestKey "$2"
+    createTestKey "$2" intermediate
     INTERMEDIATE_KEY=${TEMPFILE}
-    createTestKey "$3"
+    createTestKey "$3" leaf
     LEAF_KEY=${TEMPFILE}
 
     create_temporary_test_file
@@ -206,6 +213,7 @@ checkP256CA() {
 
 cleanupTestSuite() {
     stopTestServer
+    rm -rf "${FIXTURES}"
     cleanup "$1"
 }
 
@@ -226,6 +234,11 @@ oneTimeSetUp() {
     if [ -z "${TMPDIR}" ]; then
         TMPDIR=/tmp
     fi
+
+    FIXTURES=$(mktemp -d "${TMPDIR}/check_ssl_cert-tests.XXXXXX") || exit 1
+    # Never update the developer's hostname cache from a test worker.
+    export HOME="${FIXTURES}"
+    export HOST_CACHE="${HOME}/.check_ssl_cert-cache"
 
     # Cleanup before program termination
     # Using named signals to be POSIX compliant
@@ -285,6 +298,7 @@ seconds2String() {
 
 oneTimeTearDown() {
     stopTestServer
+    rm -rf "${FIXTURES}"
     # Cleanup before program termination
     # Using named signals to be POSIX compliant
     # shellcheck disable=SC2086
@@ -496,28 +510,38 @@ testUsage() {
 
 testMissingArgument() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com --critical >/dev/null 2>&1
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --assume-online --do-not-resolve -H example.test --critical >/dev/null 2>&1
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
 testMissingArgument2() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com --critical --warning 10 >/dev/null 2>&1
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --assume-online --do-not-resolve -H example.test --critical --warning 10 >/dev/null 2>&1
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
-testGroupedVariables() {
+checkLoopback() {
+    expected_status=$1
+    shift
+    createSelfSignedCertificate 30 >/dev/null
+    CERT=${CERTIFICATE}
+    startTestServer || return 1
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com -vvv --ignore-exp --ignore-ocsp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
+    output=$("${SCRIPT}" ${TEST_DEBUG} --assume-online --no-proxy -H 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --selfsigned --allow-empty-san --ignore-sct --ignore-ocsp --ignore-crl "$@" 2>&1)
+    status=$?
+    stopTestServer
+    assertEquals "${output}" "${expected_status}" "${status}"
+}
+
+testGroupedVariables() {
+    checkLoopback "${NAGIOS_OK}" -vvv --ignore-exp
 }
 
 testGroupedVariablesError() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com -vvxv >/dev/null 2>&1
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --assume-online --do-not-resolve -H example.test -vvxv >/dev/null 2>&1
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
@@ -587,22 +611,21 @@ testExpectTimeout() (
 )
 
 testTimeOut() {
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H gmail.com --protocol imap --port 993 --timeout 1 --ignore-exp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
+    # IMAP waits for a greeting while the TLS listener waits for a ClientHello.
+    checkLoopback "${NAGIOS_CRITICAL}" --protocol imap --timeout 1 --ignore-exp
+    assertContains "IMAP timeout" "${output}" "Timeout"
 }
 
 testRequiredProgramFile() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com --file-bin /doesnotexist --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --assume-online --do-not-resolve -H example.test --file-bin /doesnotexist --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
 
 testRequiredProgramPermissions() {
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.google.com --file-bin /etc/hosts --ignore-exp
+    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt --assume-online --do-not-resolve -H example.test --file-bin /etc/hosts --ignore-exp
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_UNKNOWN}" "${EXIT_CODE}"
 }
@@ -669,10 +692,8 @@ testCleanupExitStatus() {
 }
 
 testNotLongerValidThan() {
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} --rootcert-file cabundle.crt -H www.github.com --not-valid-longer-than 2
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
+    checkLoopback "${NAGIOS_CRITICAL}" --not-valid-longer-than 2
+    assertContains "validity limit" "${output}" "more than 2 days"
 }
 
 testDERCert() {
@@ -885,7 +906,7 @@ testCRLCache() {
         echo "OpenSSL cannot extract CRL distribution points, skipping CRL cache test"
         return
     fi
-    createSelfSignedCertificate 90 >/dev/null
+    createSelfSignedCertificate 90 localhost crl-cache >/dev/null
     create_temporary_test_file
     CRL_DATABASE=${TEMPFILE}
     create_temporary_test_file
@@ -1572,18 +1593,13 @@ testDANE() {
 }
 
 testFloatingPointThresholds() {
-
-    # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H google.com --warning 2.5 --critical 1.5 --ignore-ocsp
-    EXIT_CODE=$?
-    assertEquals "wrong exit code" "${NAGIOS_OK}" "${EXIT_CODE}"
-
+    checkLoopback "${NAGIOS_OK}" --warning 2.5 --critical 1.5
 }
 
 testFloatingPointThresholdsExpired() {
 
     # shellcheck disable=SC2086
-    ${SCRIPT} ${TEST_DEBUG} -H expired.badssl.com --warning 2.5 --critical 1.5
+    ${SCRIPT} ${TEST_DEBUG} -f ./corti.li.pem --rootcert-file cabundle.crt --ignore-ocsp --ignore-crl --ignore-sct --warning 2.5 --critical 1.5
     EXIT_CODE=$?
     assertEquals "wrong exit code" "${NAGIOS_CRITICAL}" "${EXIT_CODE}"
 
@@ -1832,6 +1848,8 @@ testSecurityLevelFiles() {
     "${SCRIPT}" "$@" -f "${CHAIN}"
     assertEquals "2048-bit RSA chain at level 2" "${NAGIOS_OK}" "$?"
 
+    create_temporary_test_file
+    LEAF_KEY=${TEMPFILE}
     "${OPENSSL}" req -config ./openssl-test.cnf -new -newkey rsa:1024 -nodes -keyout "${LEAF_KEY}" -subj '/CN=localhost' -out "${CSR}" 2>/dev/null
     "${OPENSSL}" x509 -req -in "${CSR}" -CA "${INTERMEDIATE}" -CAkey "${INTERMEDIATE_KEY}" -set_serial 4 -days 90 -sha256 -extfile "${EXTENSIONS}" -extensions leaf -out "${LEAF}" 2>/dev/null
     cat "${LEAF}" "${INTERMEDIATE}" >"${CHAIN}"
@@ -2623,12 +2641,15 @@ testPercentageThresholds() (
 testPercentageThresholdsFromFile() {
     createSelfSignedCertificate 90 >/dev/null
     CERT=${CERTIFICATE}
-    # A 100% threshold must be checked after the certificate's issue time.
-    sleep 1
+    issued_by=$(date +%s)
 
     for thresholds in '0008.5 0007 0' '0020.0% 0010% 0' '20% 10% 0' '100% 10% 1' '100% 100% 2' '20 10% 0' '20% 10 0'; do
         # shellcheck disable=SC2086
         set -- ${thresholds}
+        # Let the preceding cases cover the issue second on slower systems.
+        if [ "$1" = '100%' ] && [ "$(date +%s)" = "${issued_by}" ]; then
+            sleep 1
+        fi
         # shellcheck disable=SC2086
         OUTPUT=$(${SCRIPT} ${TEST_DEBUG} -f "${CERT}" --warning "$1" --critical "$2" --selfsigned --allow-empty-san --ignore-sig-alg)
         EXIT_CODE=$?
@@ -2661,11 +2682,14 @@ default_crl_days = 90
 EOF
     "${OPENSSL}" ca -gencrl -config "${CRL_CONFIG}" -out "${CRL_FILE}" 2>/dev/null
     assertEquals 'generate test CRL' 0 $?
-    # A 100% threshold must be checked after the CRL's issue time.
-    sleep 1
+    issued_by=$(date +%s)
     for thresholds in '0008.5 0007 0' '0020.0% 0010% 0' '20% 10% 0' '100% 100% 2'; do
         # shellcheck disable=SC2086
         set -- ${thresholds}
+        # Let the preceding cases cover the issue second on slower systems.
+        if [ "$1" = '100%' ] && [ "$(date +%s)" = "${issued_by}" ]; then
+            sleep 1
+        fi
         ${SCRIPT} -f "${CRL_FILE}" --warning "$1" --critical "$2" --ignore-maximum-validity
         assertEquals "CRL thresholds: ${thresholds}" "$3" $?
     done

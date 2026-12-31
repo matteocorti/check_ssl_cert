@@ -128,7 +128,7 @@ ifndef SHUNIT
 	@echo "No shUnit2 installed: see README.md"
 	exit 1
 else
-	( export SHUNIT2=$(SHUNIT) && export LC_ALL=C && cd test && ./unit_tests.sh )
+	SHUNIT2="$(SHUNIT)" sh .github/run-tests.sh unit
 endif
 
 unit_tests_with_proxy:
@@ -136,10 +136,14 @@ ifndef SHUNIT
 	@echo "No shUnit2 installed: see README.md"
 	exit 1
 else
-	./utils/start_proxy.sh ./test/tinyproxy.conf
-	( export SHUNIT2=$(SHUNIT) && export http_proxy=127.0.0.1:8888 && export LC_ALL=C && cd test && ./unit_tests.sh )
-	killall tinyproxy
-	sleep 1
+	tinyproxy -d -c "$(CURDIR)/test/tinyproxy.conf" >/dev/null 2>&1 & pid=$$!; \
+	trap 'kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :' EXIT; \
+	for attempt in 1 2 3 4 5; do \
+	    kill -0 "$$pid" 2>/dev/null || { echo "Tinyproxy failed to start"; exit 1; }; \
+	    curl --noproxy '' -x http://127.0.0.1:8888 -fs --max-time 1 http://tinyproxy.stats/ >/dev/null && break; \
+	    sleep 0.1; \
+	done; \
+	SHUNIT2="$(SHUNIT)" sh .github/run-tests.sh unit true
 endif
 
 integration_tests:

@@ -653,6 +653,12 @@ To run the test suite you will need [shUnit2](https://github.com/kward/shunit2)
 
 Run ```make test``` to execute the whole test suite.
 
+Run `make unit_tests` to run just the unit tests. By default, Make and CI
+split them between two processes with separate temporary directories and
+print each group's log together. Use `make unit_tests UNIT_TEST_JOBS=1`
+to run them serially. Running `./unit_tests.sh` directly from `test/`
+also keeps the original serial order.
+
 Run `make integration_tests` locally with proxy variables unset for direct
 connections. For proxy integration tests, install Tinyproxy, leave loopback
 port 8888 free and run `make integration_tests_with_proxy`.
@@ -678,7 +684,8 @@ On macOS, use Homebrew OpenSSL 3 and Nmap for integration tests
 (`brew install openssl@3 nmap` and `export PATH="$(brew --prefix openssl@3)/bin:$PATH"`).
 
 For local proxy unit tests, install Tinyproxy and run `make unit_tests_with_proxy`
-with port 8888 available on loopback.
+with port 8888 available on loopback. This target also accepts
+`UNIT_TEST_JOBS=1` and stops its own Tinyproxy process on exit.
 
 To run only the proxy unit test workflow on GitHub, use
 `gh workflow run unit_tests_with_proxy.yml --ref master`.

@@ -1,5 +1,12 @@
 2026-12-31  Matteo Corti  <matteo@corti.li>
 
+        * test/unit_tests.sh: Reuse RSA keys by role and cache identical
+        certificates within a worker. Use loopback TLS and local fixtures
+        for unit checks. Wait only when still in the issue second.
+        * .github/run-tests.sh, GNUmakefile, README.md: Run two unit test
+        groups in parallel, check both results and allow serial runs.
+        Stop only the proxy started by the unit test target.
+
         * .github/workflows/unit_tests.yml: Retry NetBSD dependency
         installation after transient package repository failures.
         * test/integration_tests.sh (runTransportCheck): Retry a certificate
