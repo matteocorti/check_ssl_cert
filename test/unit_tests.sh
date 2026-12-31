@@ -529,10 +529,10 @@ checkLoopback() {
     CERT=${CERTIFICATE}
     startTestServer || return 1
     # shellcheck disable=SC2086
-    output=$("${SCRIPT}" ${TEST_DEBUG} --assume-online --no-proxy -H 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --selfsigned --allow-empty-san --ignore-sct --ignore-ocsp --ignore-crl "$@" 2>&1)
+    loopback_output=$("${SCRIPT}" ${TEST_DEBUG} --assume-online --no-proxy -H 127.0.0.1 -p "${TEST_SERVER_PORT}" -m localhost --selfsigned --allow-empty-san --ignore-sct --ignore-ocsp --ignore-crl "$@" 2>&1)
     status=$?
     stopTestServer
-    assertEquals "${output}" "${expected_status}" "${status}"
+    assertEquals "${loopback_output}" "${expected_status}" "${status}"
 }
 
 testGroupedVariables() {
@@ -613,7 +613,7 @@ testExpectTimeout() (
 testTimeOut() {
     # IMAP waits for a greeting while the TLS listener waits for a ClientHello.
     checkLoopback "${NAGIOS_CRITICAL}" --protocol imap --timeout 1 --ignore-exp
-    assertContains "IMAP timeout" "${output}" "Timeout"
+    assertContains "IMAP timeout" "${loopback_output}" "Timeout"
 }
 
 testRequiredProgramFile() {
@@ -693,7 +693,7 @@ testCleanupExitStatus() {
 
 testNotLongerValidThan() {
     checkLoopback "${NAGIOS_CRITICAL}" --not-valid-longer-than 2
-    assertContains "validity limit" "${output}" "more than 2 days"
+    assertContains "validity limit" "${loopback_output}" "more than 2 days"
 }
 
 testDERCert() {
