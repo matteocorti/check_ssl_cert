@@ -5640,13 +5640,16 @@ main() {
 import json, sys
 code = int(sys.argv[1])
 data = {"status": {0:"OK",1:"WARNING",2:"CRITICAL"}.get(code,"UNKNOWN"),
-        "exit_code":code, "message":sys.stdin.read().rstrip("\n"), "chain":[]}
+        "exit_code":code, "message":sys.stdin.read().rstrip("\n"), "chain":[], "cipher_grade":None}
 with open(sys.argv[2], encoding="utf-8", errors="replace") as rows:
     for line in rows:
         row = line.rstrip("\n").split("\t")
         if row[0] == "cert" and len(row) == 7:
             data["chain"].append(dict(address=row[1], element=int(row[2]),
                 subject=row[3], issuer=row[4], not_before=row[5], not_after=row[6]))
+        elif row[0] == "cipher_grade" and len(row) == 2 and row[1] in list("ABCDEF"):
+            # For --all-addresses, retain the weakest measured grade.
+            data["cipher_grade"] = max(data["cipher_grade"] or "A", row[1])
         elif row[0] == "metric" and len(row) == 3:
             name, _, values = row[2].partition("=")
             data.setdefault("performance",[]).append(dict(address=row[1],name=name,value=values.split(";")[0]))
@@ -8296,6 +8299,9 @@ INPUT
                 fi
 
                 NMAP_GRADE=$("${GREP_BIN}" -F 'least strength' "${NMAP_OUT}" | sed 's/.* //')
+                if [ -n "${JSON_OUTPUT}" ] && [ -n "${REPORT_FILE}" ]; then
+                    printf 'cipher_grade\t%s\n' "${NMAP_GRADE}" >>"${REPORT_FILE}"
+                fi
                 convert_grade "${NMAP_GRADE}"
                 NMAP_GRADE_NUMERIC="${NUMERIC_SSL_LAB_GRADE}"
 

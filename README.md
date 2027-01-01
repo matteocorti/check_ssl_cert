@@ -465,7 +465,9 @@ remains 15 days. Fractions are truncated to whole seconds. Minimum and maximum
 validity compare the full leaf lifetime to the limits in days.
 
 `--json` requires Python 3 and preserves the monitoring exit code. The JSON
-object contains `status`, `exit_code`, `message`, and `chain`. When present,
+object contains `status`, `exit_code`, `message`, `chain`, and `cipher_grade`. With `--check-ciphers`,
+`cipher_grade` is the weakest measured grade (A through F) across checked
+addresses. It is `null` when no grade was obtained. When present,
 `performance` lists metric names and values with units. `timings_ms` records
 phase, address and duration when requested. Chain entries include the address,
 original position, subject, issuer and validity dates, even for positions

@@ -71,6 +71,12 @@ def tests():
                    contains="days_chain_elem2=")
     assert "days_chain_elem1" not in result and "#1 " in result and "#2 " in result
     info = json.loads(check(0, *policy, "--json", "--show-timings"))
+    assert info["cipher_grade"] is None
+    for grade, code in [("A", 0), ("C", 2)]:
+        write("mock-nmap", f"#!/bin/sh\necho '| ssl-enum-ciphers:'\necho '|_  least strength: {grade}'\n", executable=True)
+        graded = json.loads(check(code, *policy, "--json", "--check-ciphers", "A",
+                                  "--nmap-bin", str(pathlib.Path("mock-nmap").resolve())))
+        assert graded["cipher_grade"] == grade
     assert info["performance"][0]["name"] == "days_chain_elem1"
     assert info["exit_code"] == 0 and info["status"] == "OK"
     assert [row["element"] for row in info["chain"]] == [1, 2]
