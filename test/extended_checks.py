@@ -101,7 +101,7 @@ def tests():
     assert bad.returncode == 3 and target["hostname"] == "example.test" and target["port"] == 8443
     for grade, code in [("A", 0), ("C", 2)]:
         write("mock-nmap", f"#!/bin/sh\necho '| ssl-enum-ciphers:'\necho '|_  least strength: {grade}'\n", executable=True)
-        graded = json.loads(check(code, *policy, "--json", "--check-ciphers", "A",
+        graded = json.loads(check(code, *policy, "--json", "--no-proxy", "--check-ciphers", "A",
                                   "--nmap-bin", str(pathlib.Path("mock-nmap").resolve())))
         assert graded["cipher_grade"] == grade
     assert info["performance"][0]["name"] == "days_chain_elem1"
