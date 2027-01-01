@@ -1,4 +1,4 @@
-%global version          2.112.0
+%global version          2.113.0
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,9 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Fri Jan 01 2027 Matteo Corti <matteo@corti.li> - 2.113.0-0
+- Add description, hostname and port to JSON reports.
+
 * Fri Jan 01 2027 Matteo Corti <matteo@corti.li> - 2.112.0-0
 - Report the weakest measured cipher grade in JSON.
 - Handle BusyBox timeout exit status 143 at the deadline.

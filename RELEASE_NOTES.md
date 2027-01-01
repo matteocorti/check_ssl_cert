@@ -1,3 +1,29 @@
+## check_ssl_cert 2.113.0
+
+### Short diagnostics and endpoint details in JSON
+
+Dashboards can now display `description` directly. For example, a TLS
+handshake failure produces the following fields in a JSON report.
+
+```json
+{
+  "status": "CRITICAL",
+  "exit_code": 2,
+  "description": "TLS handshake error",
+  "hostname": "example.test",
+  "port": 443
+}
+```
+
+The short description omits the default Nagios prefix, endpoint label and
+performance data. For network checks, `hostname` identifies the requested
+host and `port` gives the effective port as a number. These fields are
+`null` for file checks or when unavailable.
+
+The existing `message` field still contains the original Nagios output.
+Plain text, performance data and exit codes are unchanged. Existing
+integrations can continue to use the same fields and command lines.
+
 ## check_ssl_cert 2.112.0
 
 ### Cipher grades in JSON reports

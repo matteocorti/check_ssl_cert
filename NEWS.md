@@ -1,5 +1,9 @@
 # News
 
+* 2027-01-01 Version 2.113.0
+  * JSON reports now include `description`, `hostname` and numeric `port`. The short description omits the default Nagios prefix and performance data.
+  * Existing JSON `message` values, plain Nagios output and exit codes remain unchanged.
+
 * 2027-01-01 Version 2.112.0
   * Added `cipher_grade` to JSON reports. It contains the weakest measured grade or `null` when no grade is available.
   * Fixed timeout reporting when BusyBox returns status 143 at the deadline.

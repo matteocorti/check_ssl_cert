@@ -71,7 +71,34 @@ def tests():
                    contains="days_chain_elem2=")
     assert "days_chain_elem1" not in result and "#1 " in result and "#2 " in result
     info = json.loads(check(0, *policy, "--json", "--show-timings"))
+    # Exercise the JSON wrapper with legacy diagnostics, without a network connection.
+    for line, expected in [
+        ("SSL_CERT_CRITICAL example.test:443: TLS handshake error ", "TLS handshake error"),
+        ("SSL_CERT WARN [2001:db8::1]:443: expires soon |days_chain_elem1=3;20;15;;", "expires soon"),
+        ("SSL_CERT CRITICAL Kubernetes Ingress Controller Fake Certificate:443: self signed", "self signed"),
+        ("SSL_CERT OK - example.test:443, https, x509 certificate valid", "x509 certificate valid"),
+        ("SSL_CERT UNKNOWN: no suitable tool", "no suitable tool"),
+    ]:
+        command = 'SOURCE_ONLY=1; . "$1"; run_check() { echo "$2"; }; main --json "$2"'
+        wrapped = subprocess.check_output(["sh", "-c", command, "sh", PLUGIN, line], env=ENV)
+        parsed = json.loads(wrapped)
+        assert parsed["description"] == expected and parsed["message"] == line, parsed
     assert info["cipher_grade"] is None
+    assert info["hostname"] is None and info["port"] is None
+    assert info["description"].startswith("x509 "), info
+    for code, opts in [(0, ()), (1, ("--warning-hours", "9800")),
+                       (2, ("--critical-hours", "9600", "--warning-hours", "9800")),
+                       (3, ("--element", "bad"))]:
+        plain = check(code, *policy, *opts).rstrip("\n")
+        report = json.loads(check(code, *policy, *opts, "--json"))
+        assert report["message"] == plain, (plain, report)
+        assert report["exit_code"] == code
+        assert report["description"] and "SSL_CERT" not in report["description"], report
+        assert "|" not in report["description"]
+    bad = subprocess.run([PLUGIN, "--json", "-H", "example.test", "-p", "8443",
+                          "--ignore-ocsp", "--require-ocsp"], capture_output=True, env=ENV)
+    target = json.loads(bad.stdout)
+    assert bad.returncode == 3 and target["hostname"] == "example.test" and target["port"] == 8443
     for grade, code in [("A", 0), ("C", 2)]:
         write("mock-nmap", f"#!/bin/sh\necho '| ssl-enum-ciphers:'\necho '|_  least strength: {grade}'\n", executable=True)
         graded = json.loads(check(code, *policy, "--json", "--check-ciphers", "A",

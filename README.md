@@ -465,7 +465,25 @@ remains 15 days. Fractions are truncated to whole seconds. Minimum and maximum
 validity compare the full leaf lifetime to the limits in days.
 
 `--json` requires Python 3 and preserves the monitoring exit code. The JSON
-object contains `status`, `exit_code`, `message`, `chain`, and `cipher_grade`. With `--check-ciphers`,
+object preserves the Nagios text in `message`, including performance data.
+Use `description` for the short diagnostic without the default status prefix,
+endpoint or performance data. For network checks, `hostname` identifies the
+requested host and `port` is the numeric service port. These fields are
+`null` for file checks or when unavailable. For example, a handshake
+failure can return the following fields (other fields omitted).
+
+```json
+{
+  "status": "CRITICAL",
+  "exit_code": 2,
+  "message": "SSL_CERT_CRITICAL example.test:443: TLS handshake error ",
+  "description": "TLS handshake error",
+  "hostname": "example.test",
+  "port": 443
+}
+```
+
+The report also includes `chain` and `cipher_grade`. With `--check-ciphers`,
 `cipher_grade` is the weakest measured grade (A through F) across checked
 addresses. It is `null` when no grade was obtained. When present,
 `performance` lists metric names and values with units. `timings_ms` records

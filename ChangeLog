@@ -1,5 +1,14 @@
 2027-01-01  Matteo Corti  <matteo@corti.li>
 
+        * VERSION, CITATION.cff, check_ssl_cert, check_ssl_cert.1,
+        check_ssl_cert.spec, NEWS.md, RELEASE_NOTES.md: Prepare
+        release 2.113.0.
+        * check_ssl_cert (main, record_json_target): Add description,
+        hostname and port to JSON reports. Preserve the Nagios message
+        and exit code.
+        * README.md, check_ssl_cert.1, test/extended_checks.py: Document
+        the fields and test diagnostics and plain output compatibility.
+
         * check_ssl_cert (check_endpoint): Record the measured cipher
         grade for JSON reports. Return the weakest measured grade in
         cipher_grade, or null if no grade was measured.

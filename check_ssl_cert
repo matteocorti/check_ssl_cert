@@ -26,7 +26,7 @@
 ################################################################################
 # Constants
 
-VERSION=2.112.0
+VERSION=2.113.0
 SHORTNAME="SSL_CERT"
 
 # reset possibly set variables
@@ -1550,6 +1550,7 @@ warning() {
 # Params
 #   $1 message
 unknown() {
+    if [ -n "${JSON_OUTPUT}" ]; then record_json_target; fi
 
     if [ -z "${QUIET}" ]; then
         if [ -n "${HOST_NAME}" ]; then
@@ -5597,6 +5598,7 @@ main() {
     LEAF_TEXT=''
     FINE_CLOCK=''
     REPORT_FILE=''
+    TARGET_RECORDED=''
     OCSP_MAX_AGE_SECONDS=''
     OCSP_ELEMENT=''
     REQUIRE_OCSP=''
@@ -5621,7 +5623,7 @@ main() {
         fi
     fi
     if [ -n "${JSON_OUTPUT}" ] && ! command -v python3 >/dev/null; then
-        printf '%s\n' '{"status":"UNKNOWN","exit_code":3,"message":"--json requires Python 3"}'
+        printf '%s\n' '{"status":"UNKNOWN","exit_code":3,"message":"--json requires Python 3","description":"--json requires Python 3","hostname":null,"port":null}'
         exit 3
     fi
     REPORT_FILE=$(mktemp "${TMPDIR}/check_ssl_cert.report.XXXXXX") || exit 3
@@ -5637,14 +5639,35 @@ main() {
     record_timing total "${report_start}"
     if [ -n "${JSON_OUTPUT}" ]; then
         printf '%s\n' "${report_output}" | python3 -c '
-import json, sys
+import json, re, sys
+
+def description(message):
+    # Select the summary, excluding verbose traces, long output and perfdata.
+    lines = message.strip().splitlines()
+    prefix = re.compile(r"^SSL_CERT[ _](?:OK|WARN(?:ING)?|CRITICAL|UNKNOWN)\b")
+    summary = next((line for line in reversed(lines) if prefix.match(line)), lines[-1] if lines else "")
+    text = summary.partition("|")[0].strip()
+    if not prefix.match(text):
+        return text
+    text = prefix.sub("", text, count=1).strip()
+    if text.startswith("- "):
+        # Default success: host:port, protocol, diagnostic. Aggregate: host, counts.
+        return re.sub(r"^[^,]+:[0-9]+, [^,]+, |^[^,]+, ", "", text[2:], count=1)
+    if text.startswith(":"):
+        return text[1:].strip()
+    return text.partition(": ")[2].strip() or text
+
 code = int(sys.argv[1])
 data = {"status": {0:"OK",1:"WARNING",2:"CRITICAL"}.get(code,"UNKNOWN"),
         "exit_code":code, "message":sys.stdin.read().rstrip("\n"), "chain":[], "cipher_grade":None}
+data.update(description=description(data["message"]), hostname=None, port=None)
 with open(sys.argv[2], encoding="utf-8", errors="replace") as rows:
     for line in rows:
         row = line.rstrip("\n").split("\t")
-        if row[0] == "cert" and len(row) == 7:
+        if row[0] == "target" and len(row) == 3:
+            data["hostname"] = row[1] or None
+            data["port"] = int(row[2]) if re.fullmatch("[0-9]{1,5}", row[2]) else None
+        elif row[0] == "cert" and len(row) == 7:
             data["chain"].append(dict(address=row[1], element=int(row[2]),
                 subject=row[3], issuer=row[4], not_before=row[5], not_after=row[6]))
         elif row[0] == "cipher_grade" and len(row) == 2 and row[1] in list("ABCDEF"):
@@ -5677,6 +5700,17 @@ clock_ms() {
 record_timing() {
     if [ -n "${SHOW_TIMINGS}" ] && [ -n "${REPORT_FILE}" ] && [ -n "$2" ]; then
         printf 'time\t%s\t%s\t%s\n' "${endpoint:--}" "$1" "$(($(clock_ms) - $2))" >>"${REPORT_FILE}"
+    fi
+}
+
+record_json_target() {
+    if [ -n "${REPORT_FILE}" ] && [ -z "${FILE}" ] && [ -n "${HOST}" ] && [ -z "${TARGET_RECORDED}" ]; then
+        TARGET_RECORDED=1
+        case "${HOST}" in
+        *[[:cntrl:]]*) return 0 ;;
+        *) ;;
+        esac
+        printf 'target\t%s\t%s\n' "${HOST}" "${PORT}" >>"${REPORT_FILE}"
     fi
 }
 
@@ -5829,6 +5863,9 @@ run_check() {
         fi
 
     fi
+
+    # Save the requested host and effective port before DNS or SNI substitution.
+    if [ -n "${JSON_OUTPUT}" ]; then record_json_target; fi
 
     if [ -n "${DEBUG_FILE}" ]; then
         open_for_appending "${DEBUG_FILE}"
