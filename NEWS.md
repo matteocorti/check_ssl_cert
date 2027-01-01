@@ -1,5 +1,10 @@
 # News
 
+* 2027-01-01 Version 2.112.0
+  * Added `cipher_grade` to JSON reports. It contains the weakest measured grade or `null` when no grade is available.
+  * Fixed timeout reporting when BusyBox returns status 143 at the deadline.
+  * Faster unit tests use parallel workers, reusable fixtures and local TLS servers.
+
 * 2026-12-30 Version 2.111.2
   * Reuse cached issuer names and PEM files, streamline SAN and CRL parsing and skip unused tool probes during offline checks.
   * Faster chain checks split PEM files and index potential duplicates once per endpoint. Validity calculations share one reference time.

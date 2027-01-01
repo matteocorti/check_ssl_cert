@@ -1,3 +1,14 @@
+2027-01-01  Matteo Corti  <matteo@corti.li>
+
+        * check_ssl_cert (check_endpoint): Record the measured cipher
+        grade for JSON reports. Return the weakest measured grade in
+        cipher_grade, or null if no grade was measured.
+        * test/extended_checks.py: Test passing, failing and absent
+        grades with offline fixtures.
+        * README.md, check_ssl_cert.1: Document cipher_grade.
+        * VERSION, CITATION.cff, NEWS.md, RELEASE_NOTES.md,
+        check_ssl_cert.spec: Prepare release 2.112.0.
+
 2026-12-31  Matteo Corti  <matteo@corti.li>
 
         * test/unit_tests.sh (startTestServer): Allow more time for

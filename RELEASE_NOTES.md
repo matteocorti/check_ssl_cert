@@ -1,3 +1,23 @@
+## check_ssl_cert 2.112.0
+
+### Cipher grades in JSON reports
+
+Use `--json` with `--check-ciphers A` to read the measured grade directly
+from `cipher_grade`. For example, a server that offers a grade C cipher
+returns `"cipher_grade": "C"` and fails the grade A requirement. Consumers
+can now read the grade without parsing verbose output.
+
+With `--all-addresses`, the field reports the weakest grade measured across
+the checked addresses. If no grade was measured, the value is `null`.
+Requesting JSON alone does not start a cipher check.
+
+### Timeout handling and tests
+
+BusyBox exit status 143 now counts as a timeout only when the deadline has
+elapsed. Unit tests run in parallel, reuse certificate fixtures and use
+local TLS servers. The test harness also allows more time for Python TLS
+servers to start on macOS.
+
 ## check_ssl_cert 2.111.2
 
 Since version 2.104.0, performance optimizations have reduced local certificate

@@ -1,4 +1,4 @@
-%global version          2.111.2
+%global version          2.112.0
 %global release          0
 %global sourcename       check_ssl_cert
 %global packagename      nagios-plugins-check_ssl_cert
@@ -55,6 +55,10 @@ rm -rf $RPM_BUILD_ROOT
 %endif
 
 %changelog
+* Fri Jan 01 2027 Matteo Corti <matteo@corti.li> - 2.112.0-0
+- Report the weakest measured cipher grade in JSON.
+- Handle BusyBox timeout exit status 143 at the deadline.
+
 * Wed Dec 30 2026 Matteo Corti <matteo@corti.li> - 2.111.2-0
 - Fix QUIC protocol selection, HTTP/3 header checks and OCSP issuer downloads
 
